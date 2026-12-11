@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 const DEFAULT_DIALER_CODE = "*#*#39473#*#*";
+const DEFAULT_PUBLIC_ORIGIN = "https://opencartrack.vercel.app";
 
 function pinMatches(provided: string, expected: string): boolean {
   const providedBuf = Buffer.from(provided, "utf8");
@@ -13,19 +14,20 @@ function pinMatches(provided: string, expected: string): boolean {
 }
 
 /**
- * Permanent production URL when deployed on Vercel, otherwise the request origin.
- * VERCEL_PROJECT_PRODUCTION_URL is a bare host (no scheme), so we add https://.
+ * Public origin for the install link. Uses the production URL on Vercel,
+ * then the request origin, and finally the documented default.
  */
-function resolveApiUrl(request: Request): string {
+function resolvePublicOrigin(request: Request): string {
   const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
   if (prodHost) {
     return `https://${prodHost.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
   }
-  return new URL(request.url).origin;
+  return new URL(request.url).origin || DEFAULT_PUBLIC_ORIGIN;
 }
 
 /**
- * Returns the values the Android app needs to provision itself from a QR code.
+ * Returns the install URL that the setup QR encodes:
+ *   https://<domain>/install?config=<base64url({api_url, api_secret, dialer_code})>
  * If ADMIN_PIN is set, the caller must send it in the `x-admin-pin` header.
  */
 export async function GET(request: Request) {
@@ -48,12 +50,17 @@ export async function GET(request: Request) {
     );
   }
 
+  const origin = resolvePublicOrigin(request);
+  const config = {
+    api_url: origin,
+    api_secret: apiSecret,
+    dialer_code: DEFAULT_DIALER_CODE,
+  };
+  const encoded = Buffer.from(JSON.stringify(config), "utf8").toString("base64url");
+  const installUrl = `${origin}/install?config=${encoded}`;
+
   return NextResponse.json(
-    {
-      api_url: resolveApiUrl(request),
-      api_secret: apiSecret,
-      dialer_code: DEFAULT_DIALER_CODE,
-    },
+    { install_url: installUrl, api_url: origin },
     { status: 200, headers: { "Cache-Control": "no-store" } }
   );
 }

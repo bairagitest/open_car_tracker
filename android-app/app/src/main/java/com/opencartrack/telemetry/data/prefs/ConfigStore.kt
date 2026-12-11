@@ -3,6 +3,7 @@ package com.opencartrack.telemetry.data.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
+import android.net.Uri
 import com.google.gson.annotations.SerializedName
 import com.opencartrack.telemetry.BuildConfig
 import java.util.UUID
@@ -81,6 +82,11 @@ class ConfigStore(context: Context) {
 
     fun isConfigured(): Boolean = apiUrl.isNotBlank() && apiSecret.isNotBlank()
 
+    /** True once settings were filled from a QR scan or an install link (shown on the setup screen). */
+    var autoConfigured: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_CONFIGURED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_CONFIGURED, value).apply()
+
     fun applyQrJson(rawJson: String): Result<QrProvisioningPayload> {
         return runCatching {
             val payload = gson.fromJson(rawJson.trim(), QrProvisioningPayload::class.java)
@@ -93,7 +99,29 @@ class ConfigStore(context: Context) {
         }
     }
 
+    /**
+     * Accepts either the provisioning JSON or the install link produced by the dashboard
+     * (https://<domain>/install?config=<base64url JSON>). Applies it and marks the config as auto-configured.
+     */
+    fun applyProvisionInput(raw: String): Result<QrProvisioningPayload> {
+        return runCatching {
+            val json = extractProvisionJson(raw.trim())
+            applyQrJson(json).getOrThrow()
+        }.onSuccess {
+            autoConfigured = true
+        }
+    }
+
+
     companion object {
+        /** Returns the provisioning JSON from either raw JSON or an install link's config parameter. */
+        internal fun extractProvisionJson(raw: String): String {
+            if (raw.startsWith("{")) return raw
+            val encoded = Uri.parse(raw).getQueryParameter("config")
+                ?: throw IllegalArgumentException("Link has no config parameter")
+            return String(java.util.Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
+        }
+
         private const val PREFS_NAME = "opencartrack_config"
         private const val KEY_API_URL = "api_url"
         private const val KEY_API_SECRET = "api_secret"
@@ -105,6 +133,7 @@ class ConfigStore(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_PARK_LAT = "last_park_lat"
         private const val KEY_LAST_PARK_LNG = "last_park_lng"
+        private const val KEY_AUTO_CONFIGURED = "auto_configured"
         const val DEFAULT_DIALER_CODE = "*#*#39473#*#*"
     }
 }

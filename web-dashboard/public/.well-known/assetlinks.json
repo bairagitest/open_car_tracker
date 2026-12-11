@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.opencartrack.telemetry",
+      "sha256_cert_fingerprints": [
+        "F2:61:94:42:A6:91:08:52:FF:34:14:19:C4:2F:6B:54:4F:11:3F:E0:82:EF:83:76:33:7C:EA:1C:B1:A1:31:D7"
+      ]
+    }
+  }
+]

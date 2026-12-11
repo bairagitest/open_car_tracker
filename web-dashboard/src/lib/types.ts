@@ -106,9 +106,8 @@ export interface TelemetryDashboardResponse {
   is_demo: boolean;
 }
 
-/** Returned by GET /api/provision and encoded into the setup QR. */
+/** Returned by GET /api/provision. The QR encodes install_url. */
 export interface SetupQrPayload {
   api_url: string;
-  api_secret: string;
-  dialer_code: string;
+  install_url: string;
 }

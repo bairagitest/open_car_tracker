@@ -5,6 +5,8 @@ import QRCode from "qrcode";
 import { Download, Loader2, QrCode, X } from "lucide-react";
 import type { SetupQrPayload } from "@/lib/types";
 
+/** The QR encodes an HTTPS install link, so a standard phone camera can open it. */
+
 interface SetupQrModalProps {
   open: boolean;
   onClose: () => void;
@@ -18,7 +20,7 @@ type Status = "loading" | "ready" | "needs-pin" | "error";
  */
 export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
   const [status, setStatus] = useState<Status>("loading");
-  const [payload, setPayload] = useState<SetupQrPayload | null>(null);
+  const [payload, setPayload] = useState<(SetupQrPayload & { install_url: string }) | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [pin, setPin] = useState("");
   const [pinInput, setPinInput] = useState("");
@@ -45,11 +47,11 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
           const body = await res.json().catch(() => ({}));
           throw new Error(body.error || `HTTP ${res.status}`);
         }
-        return (await res.json()) as SetupQrPayload;
+        return (await res.json()) as SetupQrPayload & { install_url: string };
       })
       .then(async (data) => {
         if (!data || !active) return;
-        const qr = await QRCode.toDataURL(JSON.stringify(data), {
+        const qr = await QRCode.toDataURL(data.install_url, {
           width: 260,
           margin: 2,
           color: { dark: "#0f172a", light: "#ffffff" },

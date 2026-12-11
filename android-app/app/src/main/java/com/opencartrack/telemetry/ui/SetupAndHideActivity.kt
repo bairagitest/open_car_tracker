@@ -76,6 +76,7 @@ import kotlinx.coroutines.withContext
 class SetupAndHideActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyInstallLink(intent)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -85,6 +86,21 @@ class SetupAndHideActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyInstallLink(intent)
+        recreate()
+    }
+
+    /** Auto-configures from an install link (App Link) when one opened this screen. */
+    private fun applyInstallLink(intent: Intent?) {
+        val link = intent?.dataString ?: return
+        if (!link.contains("/install")) return
+        ConfigStore(this).applyProvisionInput(link)
+            .onFailure { Toast.makeText(this, "Invalid setup link: ${it.message}", Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -137,7 +153,7 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
 
     val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents ?: return@rememberLauncherForActivityResult
-        config.applyQrJson(contents).onSuccess {
+        config.applyProvisionInput(contents).onSuccess {
             apiUrl = config.apiUrl
             apiSecret = config.apiSecret
             if (config.carBtMac.isNotBlank()) carBtMac = config.carBtMac
@@ -181,6 +197,19 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (config.autoConfigured) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Text(
+                        "Auto-Configured from QR. Grant permissions, pair the car, then tap Arm & Hide.",
+                        modifier = Modifier.padding(14.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+
             // Step 1: Permissions & Battery
             Card(
                 modifier = Modifier.fillMaxWidth(),
