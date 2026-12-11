@@ -9,6 +9,7 @@ import { ProfitWidget } from "./ProfitWidget";
 import { RouteReplayMap } from "./RouteReplayMap";
 import { SetupQrModal } from "./SetupQrModal";
 import { TripsAndLedger } from "./TripsAndLedger";
+import { VehicleStatusCard } from "./VehicleStatusCard";
 
 interface DashboardClientProps {
   initialData: TelemetryDashboardResponse;
@@ -179,6 +180,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        {data.vehicle_status && <VehicleStatusCard status={data.vehicle_status} />}
         <KpiCards kpis={data.kpis} heartbeat={data.heartbeat} />
 
         <ProfitWidget trips={data.trips} kpis={data.kpis} />

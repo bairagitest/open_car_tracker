@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { normalizeRegNo } from "@/lib/vehicle";
+import { registerVehicle } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,11 @@ export async function GET(request: Request) {
       },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
+  }
+
+  if (regNo) {
+    // Generating the setup QR for a car marks it as set up in the dashboard.
+    await registerVehicle(regNo).catch((err) => console.error("registerVehicle failed:", err));
   }
 
   const config = {

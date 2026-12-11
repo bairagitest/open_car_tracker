@@ -110,6 +110,16 @@ export interface TelemetryDashboardResponse {
   /** Registration numbers seen in trips or expenses, for the vehicle dropdown. */
   vehicles: string[];
   selected_vehicle: string | null;
+  vehicle_status: VehicleStatus | null;
+}
+
+export interface VehicleStatus {
+  reg_no: string;
+  /** ISO time the car was set up from the dashboard, or null if only seen in data. */
+  setup_at: string | null;
+  device_id: string | null;
+  last_sync_at: string | null;
+  trip_count: number;
 }
 
 /** Returned by GET /api/provision. The QR encodes install_url. */

@@ -4,6 +4,7 @@ import { createClient, type Client, type InValue } from "@libsql/client";
 import { getDemoData } from "./demo-data";
 import { normalizeRegNo } from "./vehicle";
 import type {
+  VehicleStatus,
   DashboardKPIs,
   ExpenseCategory,
   ExpenseRecord,
@@ -110,6 +111,12 @@ async function ensureSchema(): Promise<Client> {
             bt_enabled INTEGER NOT NULL,
             app_version TEXT NOT NULL,
             received_at TEXT NOT NULL
+          )`,
+          `CREATE TABLE IF NOT EXISTS vehicles (
+            reg_no TEXT PRIMARY KEY,
+            setup_at TEXT NOT NULL,
+            device_id TEXT,
+            last_sync_at TEXT
           )`,
           `CREATE INDEX IF NOT EXISTS idx_heartbeats_ts ON heartbeats (timestamp DESC, id DESC)`,
         ],
@@ -285,6 +292,18 @@ export async function ingestTelemetry(
     pointsInserted++;
   }
 
+  // A device reporting its car number marks that vehicle as set up and live.
+  if (vehicleRegNo) {
+    statements.push({
+      sql: `INSERT INTO vehicles (reg_no, setup_at, device_id, last_sync_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(reg_no) DO UPDATE SET
+              device_id = excluded.device_id,
+              last_sync_at = excluded.last_sync_at`,
+      args: [vehicleRegNo, nowIso, deviceId, nowIso],
+    });
+  }
+
   // Backfill: a device that now reports its car number also claims its earlier untagged trips and tolls.
   if (vehicleRegNo) {
     statements.push({
@@ -380,6 +399,19 @@ export async function ingestExpenses(
   }
 
   return { inserted, auto_linked: autoLinked };
+}
+
+/**
+ * Marks a car as set up from the dashboard (QR generated with its registration number).
+ * Keeps the original setup time on repeat calls.
+ */
+export async function registerVehicle(regNo: string): Promise<void> {
+  const client = await ensureSchema();
+  await client.execute({
+    sql: `INSERT INTO vehicles (reg_no, setup_at) VALUES (?, ?)
+          ON CONFLICT(reg_no) DO NOTHING`,
+    args: [regNo, new Date().toISOString()],
+  });
 }
 
 export async function ingestHeartbeat(payload: HeartbeatPayload): Promise<void> {
@@ -643,6 +675,7 @@ export async function getDashboardTelemetry(options?: {
       is_demo: true,
       vehicles: [],
       selected_vehicle: null,
+      vehicle_status: null,
     };
   }
 
@@ -757,8 +790,30 @@ export async function getDashboardTelemetry(options?: {
        SELECT vehicle_reg_no AS v FROM trips
        UNION
        SELECT vehicle_reg_no AS v FROM expenses
+       UNION
+       SELECT reg_no AS v FROM vehicles
      ) WHERE v IS NOT NULL ORDER BY v`
   );
+
+  let vehicleStatus: VehicleStatus | null = null;
+  if (vehicle) {
+    const setupRes = await client.execute({
+      sql: `SELECT setup_at, device_id, last_sync_at FROM vehicles WHERE reg_no = ?`,
+      args: [vehicle],
+    });
+    const countRes = await client.execute({
+      sql: `SELECT COUNT(*) AS n FROM trips WHERE vehicle_reg_no = ?`,
+      args: [vehicle],
+    });
+    const setup = setupRes.rows[0];
+    vehicleStatus = {
+      reg_no: vehicle,
+      setup_at: setup ? String(setup.setup_at) : null,
+      device_id: setup?.device_id ? String(setup.device_id) : null,
+      last_sync_at: setup?.last_sync_at ? String(setup.last_sync_at) : null,
+      trip_count: Number(countRes.rows[0]?.n ?? 0),
+    };
+  }
   const vehicles = vehiclesRes.rows.map((row) => String(row.vehicle));
 
   const heartbeat = await getHeartbeatStatus();
@@ -774,6 +829,7 @@ export async function getDashboardTelemetry(options?: {
     is_demo: false,
     vehicles,
     selected_vehicle: vehicle,
+    vehicle_status: vehicleStatus,
   };
 }
 
