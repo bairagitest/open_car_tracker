@@ -8,7 +8,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-const DEFAULT_APK_URL = "/opencartrack.apk";
+const DEFAULT_APK_URL =
+  "https://github.com/bairagimuduli/OpenCarTrack/releases/latest/download/opencartrack.apk";
 
 interface InstallConfig {
   api_url: string;
