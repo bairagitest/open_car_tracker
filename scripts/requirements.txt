@@ -1,0 +1,2 @@
+# Python 3.8+ standard library only (sqlite3, csv, json, argparse, math, pathlib, zipfile).
+# No external PyPI packages are required so offline execution works out of the box.
