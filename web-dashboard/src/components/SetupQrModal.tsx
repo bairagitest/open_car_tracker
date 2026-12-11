@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Check, Copy, Download, Eye, EyeOff, QrCode, X } from "lucide-react";
+import { Download, Loader2, QrCode, X } from "lucide-react";
 import type { SetupQrPayload } from "@/lib/types";
 
 interface SetupQrModalProps {
@@ -10,65 +10,74 @@ interface SetupQrModalProps {
   onClose: () => void;
 }
 
+type Status = "loading" | "ready" | "needs-pin" | "error";
+
+/**
+ * Provisioning QR for the Android app. Everything is fetched from /api/provision,
+ * so the admin never types the API URL, secret, or dialer code.
+ */
 export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
-  const [apiUrl, setApiUrl] = useState("");
-  const [apiSecret, setApiSecret] = useState("");
-  const [carBtMac, setCarBtMac] = useState("");
-  const [dialerCode, setDialerCode] = useState("*#*#39473#*#*");
-  const [showSecret, setShowSecret] = useState(false);
+  const [status, setStatus] = useState<Status>("loading");
+  const [payload, setPayload] = useState<SetupQrPayload | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
-  const [copied, setCopied] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinInput, setPinInput] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    if (open && !apiUrl && typeof window !== "undefined") {
-      setApiUrl(window.location.origin);
-    }
-  }, [open, apiUrl]);
-
-  const payload: SetupQrPayload = useMemo(
-    () => ({
-      api_url: apiUrl.trim(),
-      api_secret: apiSecret.trim(),
-      car_bt_mac: carBtMac.trim().toUpperCase(),
-      dialer_code: dialerCode.trim() || "*#*#39473#*#*",
-    }),
-    [apiUrl, apiSecret, carBtMac, dialerCode]
-  );
-
-  const payloadJson = useMemo(() => JSON.stringify(payload), [payload]);
-
+  // Fetch provisioning values when the modal opens (or after a PIN is submitted).
   useEffect(() => {
     if (!open) return;
     let active = true;
-    QRCode.toDataURL(payloadJson, {
-      width: 260,
-      margin: 2,
-      color: {
-        dark: "#0f172a",
-        light: "#ffffff",
-      },
-    })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
+    setStatus("loading");
+    setErrorMessage("");
+
+    const headers: Record<string, string> = {};
+    if (pin) headers["x-admin-pin"] = pin;
+
+    fetch("/api/provision", { cache: "no-store", headers })
+      .then(async (res) => {
+        if (res.status === 401) {
+          if (active) setStatus("needs-pin");
+          return null;
+        }
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || `HTTP ${res.status}`);
+        }
+        return (await res.json()) as SetupQrPayload;
       })
-      .catch((err) => {
-        console.error("QR generation failed:", err);
+      .then(async (data) => {
+        if (!data || !active) return;
+        const qr = await QRCode.toDataURL(JSON.stringify(data), {
+          width: 260,
+          margin: 2,
+          color: { dark: "#0f172a", light: "#ffffff" },
+        });
+        if (!active) return;
+        setPayload(data);
+        setQrDataUrl(qr);
+        setStatus("ready");
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setErrorMessage(err instanceof Error ? err.message : "Unknown error");
+        setStatus("error");
       });
+
     return () => {
       active = false;
     };
-  }, [open, payloadJson]);
+  }, [open, pin, attempt]);
 
   if (!open) return null;
 
-  const handleCopyJson = async () => {
-    try {
-      await navigator.clipboard.writeText(payloadJson);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard may be unavailable in restricted contexts
-    }
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = pinInput.trim();
+    if (!trimmed) return;
+    setPin(trimmed);
+    setAttempt((n) => n + 1);
   };
 
   return (
@@ -78,7 +87,7 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
       aria-modal="true"
       aria-labelledby="setup-qr-title"
     >
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div className="flex items-center gap-2.5">
@@ -93,8 +102,7 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
                 Android Daemon Provisioning QR
               </h2>
               <p className="text-xs text-slate-500">
-                Scan from the OpenCarTrack Android Setup screen to configure
-                endpoint & secret without typing.
+                Scan from the app&apos;s Setup screen. Nothing to type.
               </p>
             </div>
           </div>
@@ -110,149 +118,68 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
         </div>
 
         {/* Body */}
-        <div className="grid grid-cols-1 gap-6 p-6 md:grid-cols-12">
-          <div className="space-y-4 md:col-span-7">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Vercel / API Base URL
-              </label>
-              <input
-                type="url"
-                value={apiUrl}
-                onChange={(e) => setApiUrl(e.target.value)}
-                placeholder="https://your-app.vercel.app"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-              />
+        <div className="flex flex-col items-center p-6">
+          {status === "loading" && (
+            <div className="flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-slate-300 text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin" />
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                API Secret Token (Bearer)
-              </label>
-              <div className="relative mt-1">
-                <input
-                  type={showSecret ? "text" : "password"}
-                  value={apiSecret}
-                  onChange={(e) => setApiSecret(e.target.value)}
-                  placeholder="Matches API_SECRET in Vercel env"
-                  className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-10 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecret((v) => !v)}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                  aria-label={showSecret ? "Hide secret" : "Show secret"}
-                >
-                  {showSecret ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-              {!apiSecret.trim() && (
-                <p className="mt-1 text-[11px] text-amber-600">
-                  Enter your <code>API_SECRET</code> before scanning on the
-                  driver phone.
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Car Bluetooth MAC (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={carBtMac}
-                  onChange={(e) => setCarBtMac(e.target.value)}
-                  placeholder="AA:BB:CC:DD:EE:FF"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 uppercase focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Admin Secret Dialer Code
-                </label>
-                <input
-                  type="text"
-                  value={dialerCode}
-                  onChange={(e) => setDialerCode(e.target.value)}
-                  placeholder="*#*#39473#*#*"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-            </div>
-
-            <div>
-              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Encoded JSON Payload
-              </span>
-              <pre className="mt-1 max-h-24 overflow-auto rounded-lg bg-slate-900 p-2.5 font-mono text-[11px] text-slate-100">
-                {JSON.stringify(
-                  {
-                    ...payload,
-                    api_secret: payload.api_secret
-                      ? showSecret
-                        ? payload.api_secret
-                        : "••••••••"
-                      : "",
-                  },
-                  null,
-                  2
-                )}
-              </pre>
-            </div>
-          </div>
-
-          {/* QR Preview Column */}
-          <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-5 md:col-span-5">
-            {qrDataUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
+          {status === "ready" && qrDataUrl && (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrDataUrl}
                 alt="OpenCarTrack Setup QR Code"
                 className="h-56 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
               />
-            ) : (
-              <div className="flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-slate-300 text-xs text-slate-400">
-                Generating QR…
-              </div>
-            )}
-
-            <div className="mt-4 flex w-full gap-2">
-              <button
-                type="button"
-                onClick={handleCopyJson}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              <p className="mt-3 break-all text-center font-mono text-[11px] text-slate-500">
+                {payload?.api_url}
+              </p>
+              <a
+                href={qrDataUrl}
+                download="opencartrack-setup-qr.png"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy JSON
-                  </>
-                )}
-              </button>
+                <Download className="h-3.5 w-3.5" />
+                Save PNG
+              </a>
+            </>
+          )}
 
-              {qrDataUrl && (
-                <a
-                  href={qrDataUrl}
-                  download="opencartrack-setup-qr.png"
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Save PNG
-                </a>
+          {status === "needs-pin" && (
+            <form onSubmit={handlePinSubmit} className="w-full max-w-xs space-y-3">
+              <p className="text-center text-xs text-slate-500">
+                This dashboard is PIN-protected.
+              </p>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Admin PIN"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Unlock QR
+              </button>
+              {pin && (
+                <p className="text-center text-[11px] text-rose-600">
+                  Incorrect PIN. Try again.
+                </p>
               )}
+            </form>
+          )}
+
+          {status === "error" && (
+            <div className="w-full rounded-lg border border-rose-200 bg-rose-50 p-4 text-center text-xs text-rose-700">
+              Could not load provisioning data: {errorMessage}
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

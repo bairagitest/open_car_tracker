@@ -1,9 +1,22 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Optional build-time provisioning. Set these in android-app/local.properties (git-ignored):
+//   OPEN_CAR_API_URL=https://your-app.vercel.app
+//   OPEN_CAR_API_SECRET=<same value as API_SECRET on Vercel>
+// If absent, both default to "" so public builds still compile; the app then needs the QR scan.
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+fun localOrEmpty(key: String): String =
+    (localProps.getProperty(key) ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.opencartrack.telemetry"
@@ -17,6 +30,9 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "OPEN_CAR_API_URL", "\"${localOrEmpty("OPEN_CAR_API_URL")}\"")
+        buildConfigField("String", "OPEN_CAR_API_SECRET", "\"${localOrEmpty("OPEN_CAR_API_SECRET")}\"")
     }
 
     buildTypes {

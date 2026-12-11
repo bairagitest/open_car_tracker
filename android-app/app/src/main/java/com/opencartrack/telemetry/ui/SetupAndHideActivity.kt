@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.opencartrack.telemetry.BuildConfig
 import com.opencartrack.telemetry.data.db.AppDatabase
 import com.opencartrack.telemetry.data.prefs.ConfigStore
 import com.opencartrack.telemetry.service.TelemetryService
@@ -458,8 +459,10 @@ private fun saveConfig(
     carBtName: String,
     dialerCode: String
 ) {
-    config.apiUrl = apiUrl
-    config.apiSecret = apiSecret
+    // Only persist overrides. Values equal to the build-time defaults are left unstored,
+    // so a future APK with new BuildConfig values takes effect.
+    if (apiUrl.trimEnd('/') != BuildConfig.OPEN_CAR_API_URL.trimEnd('/')) config.apiUrl = apiUrl
+    if (apiSecret.trim() != BuildConfig.OPEN_CAR_API_SECRET) config.apiSecret = apiSecret
     config.carBtMac = carBtMac
     config.carBtName = carBtName
     config.dialerCode = dialerCode

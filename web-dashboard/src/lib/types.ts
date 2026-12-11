@@ -106,9 +106,9 @@ export interface TelemetryDashboardResponse {
   is_demo: boolean;
 }
 
+/** Returned by GET /api/provision and encoded into the setup QR. */
 export interface SetupQrPayload {
   api_url: string;
   api_secret: string;
-  car_bt_mac: string;
   dialer_code: string;
 }

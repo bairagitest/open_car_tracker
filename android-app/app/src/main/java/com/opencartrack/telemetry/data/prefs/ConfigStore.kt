@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.opencartrack.telemetry.BuildConfig
 import java.util.UUID
 
 data class QrProvisioningPayload(
@@ -18,12 +19,18 @@ class ConfigStore(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val gson = Gson()
 
+    /**
+     * Resolution order: values stored by a QR scan (SharedPreferences), then values
+     * baked in at build time from local.properties (BuildConfig), then empty.
+     */
     var apiUrl: String
-        get() = prefs.getString(KEY_API_URL, "") ?: ""
+        get() = prefs.getString(KEY_API_URL, null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.OPEN_CAR_API_URL.trimEnd('/')
         set(value) = prefs.edit().putString(KEY_API_URL, value.trim().trimEnd('/')).apply()
 
     var apiSecret: String
-        get() = prefs.getString(KEY_API_SECRET, "") ?: ""
+        get() = prefs.getString(KEY_API_SECRET, null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.OPEN_CAR_API_SECRET
         set(value) = prefs.edit().putString(KEY_API_SECRET, value.trim()).apply()
 
     var carBtMac: String
