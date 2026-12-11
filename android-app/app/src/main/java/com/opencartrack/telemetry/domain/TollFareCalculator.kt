@@ -81,8 +81,9 @@ class TollFareCalculator(
         }
 
         val isReturnDiscount = latest != null && !latest.isReturnDiscount
+        // Return-trip toll is ours: we pay the lesser of the single and return fares.
         val amountInr = if (isReturnDiscount) {
-            (plaza.returnFee - plaza.singleFee).coerceAtLeast(0.0)
+            minOf(plaza.singleFee, plaza.returnFee).coerceAtLeast(0.0)
         } else {
             plaza.singleFee.coerceAtLeast(0.0)
         }

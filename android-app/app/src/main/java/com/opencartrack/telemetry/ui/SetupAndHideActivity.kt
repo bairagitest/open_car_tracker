@@ -116,6 +116,7 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
     var carBtMac by remember { mutableStateOf(config.carBtMac) }
     var carBtName by remember { mutableStateOf(config.carBtName) }
     var dialerCode by remember { mutableStateOf(config.dialerCode) }
+    var vehicleRegNo by remember { mutableStateOf(config.vehicleRegNo) }
     var statusRefreshTick by remember { mutableStateOf(0) }
     var showJsonDialog by remember { mutableStateOf(false) }
     var jsonInput by remember { mutableStateOf("") }
@@ -158,6 +159,7 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
             apiSecret = config.apiSecret
             if (config.carBtMac.isNotBlank()) carBtMac = config.carBtMac
             dialerCode = config.dialerCode
+            vehicleRegNo = config.vehicleRegNo
             Toast.makeText(context, "QR configuration imported", Toast.LENGTH_SHORT).show()
         }.onFailure {
             Toast.makeText(context, "Invalid QR JSON: ${it.message}", Toast.LENGTH_LONG).show()
@@ -330,6 +332,13 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = vehicleRegNo,
+                        onValueChange = { vehicleRegNo = it.uppercase() },
+                        label = { Text("Car registration no. (e.g. OD27B9919)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = dialerCode,
                         onValueChange = { dialerCode = it },
                         label = { Text("Admin Dialer Code") },
@@ -347,7 +356,7 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
-                    saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode)
+                    saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode, vehicleRegNo)
                     SyncWorker.enqueueImmediate(context)
                     HeartbeatWorker.enqueueImmediate(context)
                     scope.launch {
@@ -383,7 +392,7 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                         Toast.makeText(context, "Enter API URL and Secret first", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
-                    saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode)
+                    saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode, vehicleRegNo)
                     config.isArmed = true
 
                     TripTriggersManager.registerActivityTransitions(context)
@@ -486,7 +495,8 @@ private fun saveConfig(
     apiSecret: String,
     carBtMac: String,
     carBtName: String,
-    dialerCode: String
+    dialerCode: String,
+    vehicleRegNo: String
 ) {
     // Only persist overrides. Values equal to the build-time defaults are left unstored,
     // so a future APK with new BuildConfig values takes effect.
@@ -495,6 +505,7 @@ private fun saveConfig(
     config.carBtMac = carBtMac
     config.carBtName = carBtName
     config.dialerCode = dialerCode
+    config.vehicleRegNo = vehicleRegNo
 }
 
 private fun requiredForegroundPermissions(): Array<String> {

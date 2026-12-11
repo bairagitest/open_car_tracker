@@ -1,0 +1,240 @@
+{
+  "cities": [
+    {
+      "name": "Boudh",
+      "district": "Boudh",
+      "lat": 20.8364,
+      "lng": 84.3243
+    },
+    {
+      "name": "Cuttack",
+      "district": "Cuttack",
+      "lat": 20.4625,
+      "lng": 85.883
+    },
+    {
+      "name": "Sambalpur",
+      "district": "Sambalpur",
+      "lat": 21.4669,
+      "lng": 83.9812
+    },
+    {
+      "name": "Burla",
+      "district": "Sambalpur",
+      "lat": 21.5034,
+      "lng": 83.8686
+    },
+    {
+      "name": "Jharsuguda",
+      "district": "Jharsuguda",
+      "lat": 21.8554,
+      "lng": 84.0062
+    },
+    {
+      "name": "Bolangir",
+      "district": "Balangir",
+      "lat": 20.7011,
+      "lng": 83.4846
+    },
+    {
+      "name": "Bhubaneswar",
+      "district": "Khordha",
+      "lat": 20.2961,
+      "lng": 85.8245
+    },
+    {
+      "name": "Puri",
+      "district": "Puri",
+      "lat": 19.8135,
+      "lng": 85.8312
+    },
+    {
+      "name": "Sonepur",
+      "district": "Subarnapur",
+      "lat": 20.8333,
+      "lng": 83.9167
+    }
+  ],
+  "plazas": [
+    {
+      "plaza_id": "JH_NH18_BAHARAGORA",
+      "name": "Baharagora Toll Plaza",
+      "highway": "NH-18",
+      "lat": 22.2756,
+      "lng": 86.7219,
+      "radius_m": 150,
+      "single_fee": 70.0,
+      "return_fee": 105.0
+    },
+    {
+      "plaza_id": "OD_NH316_BALIGHAI",
+      "name": "Balighai (Puri-Konark) Toll Plaza",
+      "highway": "NH-316",
+      "lat": 19.839,
+      "lng": 85.9412,
+      "radius_m": 150,
+      "single_fee": 45.0,
+      "return_fee": 70.0
+    },
+    {
+      "plaza_id": "OD_NH55_BANARPAL",
+      "name": "Banarpal (Kandasar) Toll Plaza",
+      "highway": "NH-55",
+      "lat": 20.8589,
+      "lng": 85.195,
+      "radius_m": 150,
+      "single_fee": 65.0,
+      "return_fee": 95.0
+    },
+    {
+      "plaza_id": "OD_NH57_BOLAGARH",
+      "name": "Bolagarh (Khordha) Toll Plaza",
+      "highway": "NH-57",
+      "lat": 20.1632,
+      "lng": 85.2914,
+      "radius_m": 150,
+      "single_fee": 50.0,
+      "return_fee": 75.0
+    },
+    {
+      "plaza_id": "OD_NH16_GANGAPADA",
+      "name": "Gangapada (Pitapalli) Toll Plaza",
+      "highway": "NH-16",
+      "lat": 20.2283,
+      "lng": 85.7024,
+      "radius_m": 150,
+      "single_fee": 60.0,
+      "return_fee": 90.0
+    },
+    {
+      "plaza_id": "OD_NH16_GIRISOLA",
+      "name": "Girisola Toll Plaza",
+      "highway": "NH-16",
+      "lat": 19.1245,
+      "lng": 84.6708,
+      "radius_m": 150,
+      "single_fee": 70.0,
+      "return_fee": 105.0
+    },
+    {
+      "plaza_id": "OD_NH53_GODBAGA",
+      "name": "Godbhaga (Baraipali) Toll Plaza",
+      "highway": "NH-53",
+      "lat": 21.4192,
+      "lng": 83.8615,
+      "radius_m": 150,
+      "single_fee": 75.0,
+      "return_fee": 115.0
+    },
+    {
+      "plaza_id": "OD_NH16_GURUJANGA",
+      "name": "Gurujanga Toll Plaza",
+      "highway": "NH-16",
+      "lat": 19.6312,
+      "lng": 85.1345,
+      "radius_m": 150,
+      "single_fee": 75.0,
+      "return_fee": 115.0
+    },
+    {
+      "plaza_id": "OD_NH20_HASANPUR",
+      "name": "Hasanpur (Keonjhar) Toll Plaza",
+      "highway": "NH-20",
+      "lat": 21.3845,
+      "lng": 86.1032,
+      "radius_m": 150,
+      "single_fee": 55.0,
+      "return_fee": 85.0
+    },
+    {
+      "plaza_id": "OD_NH143_ROURKELA",
+      "name": "Kuarmunda (Rourkela) Toll Plaza",
+      "highway": "NH-143",
+      "lat": 22.2974,
+      "lng": 84.7165,
+      "radius_m": 150,
+      "single_fee": 60.0,
+      "return_fee": 90.0
+    },
+    {
+      "plaza_id": "OD_NH16_LAXMANNATH",
+      "name": "Laxmannath Toll Plaza",
+      "highway": "NH-16",
+      "lat": 21.7975,
+      "lng": 87.211,
+      "radius_m": 150,
+      "single_fee": 65.0,
+      "return_fee": 100.0
+    },
+    {
+      "plaza_id": "AP_NH16_MADAPAM",
+      "name": "Madapam Toll Plaza",
+      "highway": "NH-16",
+      "lat": 18.3522,
+      "lng": 83.998,
+      "radius_m": 150,
+      "single_fee": 80.0,
+      "return_fee": 120.0
+    },
+    {
+      "plaza_id": "CG_NH53_MANDIRHASAUD",
+      "name": "Mandir Hasaud Toll Plaza",
+      "highway": "NH-53",
+      "lat": 21.2248,
+      "lng": 81.8054,
+      "radius_m": 150,
+      "single_fee": 65.0,
+      "return_fee": 95.0
+    },
+    {
+      "plaza_id": "OD_NH16_MANGULI",
+      "name": "Manguli Toll Plaza",
+      "highway": "NH-16",
+      "lat": 20.5385,
+      "lng": 85.9482,
+      "radius_m": 150,
+      "single_fee": 95.0,
+      "return_fee": 145.0
+    },
+    {
+      "plaza_id": "OD_NH16_PANIKOILI",
+      "name": "Panikoili Toll Plaza",
+      "highway": "NH-16",
+      "lat": 20.9278,
+      "lng": 86.2241,
+      "radius_m": 150,
+      "single_fee": 85.0,
+      "return_fee": 130.0
+    },
+    {
+      "plaza_id": "OD_NH316_PIPILI",
+      "name": "Pipili Toll Plaza",
+      "highway": "NH-316",
+      "lat": 20.1365,
+      "lng": 85.839,
+      "radius_m": 150,
+      "single_fee": 55.0,
+      "return_fee": 85.0
+    },
+    {
+      "plaza_id": "WB_NH16_RAMPURA",
+      "name": "Rampura (Debra) Toll Plaza",
+      "highway": "NH-16",
+      "lat": 22.3936,
+      "lng": 87.5528,
+      "radius_m": 150,
+      "single_fee": 95.0,
+      "return_fee": 140.0
+    },
+    {
+      "plaza_id": "OD_NH16_SERGARH",
+      "name": "Sergarh Toll Plaza",
+      "highway": "NH-16",
+      "lat": 21.4514,
+      "lng": 86.8375,
+      "radius_m": 150,
+      "single_fee": 80.0,
+      "return_fee": 120.0
+    }
+  ]
+}

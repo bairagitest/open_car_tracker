@@ -71,6 +71,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Always enabled: the setup screen is disabled after arming, so the App Link lands here. -->
+        <activity
+            android:name=".ui.InstallLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.OpenCarTrack">
             <!-- Verified App Link: https://opencartrack.vercel.app/install?config=... -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

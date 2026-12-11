@@ -103,7 +103,7 @@ class TollFareCalculatorTest {
 
         assertNotNull(outbound)
         assertNotNull(returnTrip)
-        assertEquals(45.0, returnTrip!!.appliedFeeInr, 0.001)
+        assertEquals(90.0, returnTrip!!.appliedFeeInr, 0.001)
         assertTrue(returnTrip.isReturnDiscount)
     }
 
@@ -144,7 +144,7 @@ class TollFareCalculatorTest {
         assertEquals(90.0, c1!!.appliedFeeInr, 0.001)
         assertFalse(c1.isReturnDiscount)
 
-        assertEquals(45.0, c2!!.appliedFeeInr, 0.001)
+        assertEquals(90.0, c2!!.appliedFeeInr, 0.001)
         assertTrue(c2.isReturnDiscount)
 
         assertEquals(90.0, c3!!.appliedFeeInr, 0.001)

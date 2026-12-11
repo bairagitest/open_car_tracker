@@ -9,6 +9,7 @@ import com.opencartrack.telemetry.data.db.entity.TripEntity
 
 data class TelemetryBatchPayload(
     @SerializedName("device_id") val deviceId: String,
+    @SerializedName("vehicle_reg_no") val vehicleRegNo: String? = null,
     @SerializedName("trips") val trips: List<TripDto>,
     @SerializedName("points") val points: List<LocationPointDto>,
     @SerializedName("tolls") val tolls: List<TollDto>

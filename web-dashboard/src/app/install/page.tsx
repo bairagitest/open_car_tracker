@@ -15,6 +15,9 @@ interface InstallConfig {
   api_url: string;
   api_secret: string;
   dialer_code: string;
+  mileage_kmpl?: number;
+  rate_per_km?: number;
+  vehicle_reg_no?: string;
 }
 
 function decodeConfig(raw: string | undefined): InstallConfig | null {

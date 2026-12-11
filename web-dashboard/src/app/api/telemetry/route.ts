@@ -11,8 +11,9 @@ export async function GET(request: Request) {
     const tripId = searchParams.get("trip_id") || undefined;
     const from = searchParams.get("from") || undefined;
     const to = searchParams.get("to") || undefined;
+    const vehicle = searchParams.get("vehicle") || undefined;
 
-    const data = await getDashboardTelemetry({ tripId, from, to });
+    const data = await getDashboardTelemetry({ tripId, from, to, vehicle });
     return NextResponse.json(data, { status: 200 });
   } catch (error) {
     console.error("GET /api/telemetry failed:", error);
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
   try {
     const result = await ingestTelemetry({
       device_id: payload.device_id,
+      vehicle_reg_no: payload.vehicle_reg_no ?? null,
       trips: Array.isArray(payload.trips) ? payload.trips : [],
       points: Array.isArray(payload.points) ? payload.points : [],
       tolls: Array.isArray(payload.tolls) ? payload.tolls : [],

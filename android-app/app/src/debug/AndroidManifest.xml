@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DEBUG ONLY: merged into debug builds. Exposes the mock trip trigger. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".debug.DebugSimulateReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.opencartrack.telemetry.DEBUG_SIMULATE_TRIP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

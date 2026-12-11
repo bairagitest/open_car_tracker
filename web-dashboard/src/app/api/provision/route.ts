@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
+import { normalizeRegNo } from "@/lib/vehicle";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,14 @@ function pinMatches(provided: string, expected: string): boolean {
   const expectedBuf = Buffer.from(expected, "utf8");
   if (providedBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
+/** null = not provided; "invalid" = provided but out of range or not a number. */
+function parseOptionalNumber(raw: string | null, min: number, max: number): number | null | "invalid" {
+  if (raw === null || raw.trim() === "") return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < min || value > max) return "invalid";
+  return Math.round(value * 100) / 100;
 }
 
 /**
@@ -51,10 +60,28 @@ export async function GET(request: Request) {
   }
 
   const origin = resolvePublicOrigin(request);
+  const { searchParams } = new URL(request.url);
+  const mileage = parseOptionalNumber(searchParams.get("mileage_kmpl"), 1, 60);
+  const rate = parseOptionalNumber(searchParams.get("rate_per_km"), 0, 500);
+  const rawRegNo = searchParams.get("reg_no");
+  const regNo = rawRegNo && rawRegNo.trim() ? normalizeRegNo(rawRegNo) : null;
+  if (mileage === "invalid" || rate === "invalid" || (rawRegNo?.trim() && !regNo)) {
+    return NextResponse.json(
+      {
+        error:
+          "mileage_kmpl must be 1–60 km/L, rate_per_km must be 0–500 ₹/km, and reg_no must be letters and digits",
+      },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const config = {
     api_url: origin,
     api_secret: apiSecret,
     dialer_code: DEFAULT_DIALER_CODE,
+    ...(mileage !== null ? { mileage_kmpl: mileage } : {}),
+    ...(rate !== null ? { rate_per_km: rate } : {}),
+    ...(regNo ? { vehicle_reg_no: regNo } : {}),
   };
   const encoded = Buffer.from(JSON.stringify(config), "utf8").toString("base64url");
   const installUrl = `${origin}/install?config=${encoded}`;

@@ -61,6 +61,7 @@ class SyncWorker(
 
             val payload = TelemetryBatchPayload(
                 deviceId = deviceId,
+                vehicleRegNo = config.vehicleRegNo.ifBlank { null },
                 trips = trips.map(TelemetryMapper::toDto),
                 points = points.map(TelemetryMapper::toDto),
                 tolls = tolls.map(TelemetryMapper::toDto)

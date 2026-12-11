@@ -33,6 +33,10 @@ interface TollCrossingDao {
     @Query("UPDATE toll_crossings SET synced = 1 WHERE event_id IN (:eventIds)")
     suspend fun markSynced(eventIds: List<String>)
 
+    /** Debug-only cleanup: removes simulated crossings so each mock run starts with clean toll history. */
+    @Query("DELETE FROM toll_crossings WHERE trip_id LIKE 'debug-sim-%'")
+    suspend fun deleteSimulated(): Int
+
     @Query("SELECT COUNT(*) FROM toll_crossings WHERE synced = 0")
     suspend fun countUnsynced(): Int
 }

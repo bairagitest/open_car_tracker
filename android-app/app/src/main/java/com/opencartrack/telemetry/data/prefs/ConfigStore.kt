@@ -12,7 +12,10 @@ data class QrProvisioningPayload(
     @SerializedName("api_url") val apiUrl: String? = null,
     @SerializedName("api_secret") val apiSecret: String? = null,
     @SerializedName("car_bt_mac") val carBtMac: String? = null,
-    @SerializedName("dialer_code") val dialerCode: String? = null
+    @SerializedName("dialer_code") val dialerCode: String? = null,
+    @SerializedName("mileage_kmpl") val mileageKmpl: Double? = null,
+    @SerializedName("rate_per_km") val ratePerKm: Double? = null,
+    @SerializedName("vehicle_reg_no") val vehicleRegNo: String? = null
 )
 
 class ConfigStore(context: Context) {
@@ -83,6 +86,23 @@ class ConfigStore(context: Context) {
     fun isConfigured(): Boolean = apiUrl.isNotBlank() && apiSecret.isNotBlank()
 
     /** True once settings were filled from a QR scan or an install link (shown on the setup screen). */
+    /** Vehicle fuel efficiency set during QR setup (km per litre). 0 = not set. */
+    var mileageKmpl: Double
+        get() = prefs.getFloat(KEY_MILEAGE_KMPL, 0f).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_MILEAGE_KMPL, value.toFloat()).apply()
+
+    /** Rate charged per km, set during QR setup (₹/km). 0 = not set. */
+    var ratePerKm: Double
+        get() = prefs.getFloat(KEY_RATE_PER_KM, 0f).toDouble()
+        set(value) = prefs.edit().putFloat(KEY_RATE_PER_KM, value.toFloat()).apply()
+
+    /** Car registration number (e.g. OD02AB1234) set during QR setup. Empty = not set. */
+    var vehicleRegNo: String
+        get() = prefs.getString(KEY_VEHICLE_REG_NO, "") ?: ""
+        set(value) = prefs.edit()
+            .putString(KEY_VEHICLE_REG_NO, value.trim().uppercase().replace(Regex("[\\s-]+"), ""))
+            .apply()
+
     var autoConfigured: Boolean
         get() = prefs.getBoolean(KEY_AUTO_CONFIGURED, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CONFIGURED, value).apply()
@@ -95,6 +115,9 @@ class ConfigStore(context: Context) {
             if (!payload.apiSecret.isNullOrBlank()) apiSecret = payload.apiSecret
             if (!payload.carBtMac.isNullOrBlank()) carBtMac = payload.carBtMac
             if (!payload.dialerCode.isNullOrBlank()) dialerCode = payload.dialerCode
+            payload.mileageKmpl?.let { mileageKmpl = it }
+            payload.ratePerKm?.let { ratePerKm = it }
+            if (!payload.vehicleRegNo.isNullOrBlank()) vehicleRegNo = payload.vehicleRegNo
             payload
         }
     }
@@ -134,6 +157,9 @@ class ConfigStore(context: Context) {
         private const val KEY_LAST_PARK_LAT = "last_park_lat"
         private const val KEY_LAST_PARK_LNG = "last_park_lng"
         private const val KEY_AUTO_CONFIGURED = "auto_configured"
+        private const val KEY_MILEAGE_KMPL = "mileage_kmpl"
+        private const val KEY_RATE_PER_KM = "rate_per_km"
+        private const val KEY_VEHICLE_REG_NO = "vehicle_reg_no"
         const val DEFAULT_DIALER_CODE = "*#*#39473#*#*"
     }
 }

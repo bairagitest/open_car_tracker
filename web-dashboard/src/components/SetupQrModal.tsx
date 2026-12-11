@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Download, Loader2, QrCode, X } from "lucide-react";
 import type { SetupQrPayload } from "@/lib/types";
+import { normalizeRegNo } from "@/lib/vehicle";
 
 /** The QR encodes an HTTPS install link, so a standard phone camera can open it. */
 
@@ -26,8 +27,15 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
   const [pinInput, setPinInput] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [mileageInput, setMileageInput] = useState("");
+  const [rateInput, setRateInput] = useState("");
+  const [regNoInput, setRegNoInput] = useState("");
+  // Values baked into the QR. Changing the inputs only takes effect on "Generate QR".
+  const [appliedMileage, setAppliedMileage] = useState("");
+  const [appliedRate, setAppliedRate] = useState("");
+  const [appliedRegNo, setAppliedRegNo] = useState("");
 
-  // Fetch provisioning values when the modal opens (or after a PIN is submitted).
+  // Fetch provisioning values when the modal opens, after a PIN is submitted, or on regenerate.
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -37,7 +45,13 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
     const headers: Record<string, string> = {};
     if (pin) headers["x-admin-pin"] = pin;
 
-    fetch("/api/provision", { cache: "no-store", headers })
+    const params = new URLSearchParams();
+    if (appliedMileage.trim()) params.set("mileage_kmpl", appliedMileage.trim());
+    if (appliedRate.trim()) params.set("rate_per_km", appliedRate.trim());
+    if (appliedRegNo.trim()) params.set("reg_no", appliedRegNo.trim());
+    const query = params.toString();
+
+    fetch(`/api/provision${query ? `?${query}` : ""}`, { cache: "no-store", headers })
       .then(async (res) => {
         if (res.status === 401) {
           if (active) setStatus("needs-pin");
@@ -70,7 +84,7 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
     return () => {
       active = false;
     };
-  }, [open, pin, attempt]);
+  }, [open, pin, attempt, appliedMileage, appliedRate, appliedRegNo]);
 
   if (!open) return null;
 
@@ -81,6 +95,19 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
     setPin(trimmed);
     setAttempt((n) => n + 1);
   };
+
+  const handleGenerate = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAppliedMileage(mileageInput);
+    setAppliedRate(rateInput);
+    setAppliedRegNo(regNoInput);
+    setAttempt((n) => n + 1);
+  };
+
+  const mileageValid = mileageInput.trim() === "" || (Number(mileageInput) >= 1 && Number(mileageInput) <= 60);
+  const rateValid = rateInput.trim() === "" || (Number(rateInput) >= 0 && Number(rateInput) <= 500);
+  const regNoValid = regNoInput.trim() === "" || normalizeRegNo(regNoInput) !== null;
+  const formValid = mileageValid && rateValid && regNoValid;
 
   return (
     <div
@@ -121,6 +148,64 @@ export function SetupQrModal({ open, onClose }: SetupQrModalProps) {
 
         {/* Body */}
         <div className="flex flex-col items-center p-6">
+          {status !== "needs-pin" && (
+            <form onSubmit={handleGenerate} className="mb-5 grid w-full grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                Mileage (km/L)
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  max={60}
+                  step="0.1"
+                  value={mileageInput}
+                  onChange={(e) => setMileageInput(e.target.value)}
+                  placeholder="e.g. 22"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                Rate per km (₹)
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={500}
+                  step="0.5"
+                  value={rateInput}
+                  onChange={(e) => setRateInput(e.target.value)}
+                  placeholder="e.g. 12"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </label>
+              <label className="col-span-2 space-y-1 text-xs font-medium text-slate-600">
+                Car registration no.
+                <input
+                  type="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  maxLength={14}
+                  value={regNoInput}
+                  onChange={(e) => setRegNoInput(e.target.value.toUpperCase())}
+                  placeholder="e.g. OD02 AB 1234"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </label>
+              {!formValid && (
+                <p className="col-span-2 text-[11px] text-rose-600">
+                  Mileage must be 1–60 km/L, rate 0–500 ₹/km, and the registration letters and digits only.
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={!formValid}
+                className="col-span-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                Generate QR
+              </button>
+            </form>
+          )}
+
           {status === "loading" && (
             <div className="flex h-56 w-56 items-center justify-center rounded-xl border border-dashed border-slate-300 text-slate-400">
               <Loader2 className="h-6 w-6 animate-spin" />

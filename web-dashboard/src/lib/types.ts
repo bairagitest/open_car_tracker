@@ -5,6 +5,7 @@ export type ExpenseCategory = "TOLL_GPS" | "TOLL_FASTAG_SMS" | "FUEL";
 export interface TripSummary {
   trip_id: string;
   device_id?: string;
+  vehicle_reg_no?: string | null;
   date: string;
   start_time: string;
   end_time: string | null;
@@ -46,10 +47,12 @@ export interface ExpenseRecord {
   odometer_km: number | null;
   /** Who paid for a FUEL entry. Null/undefined is treated as "us" (conservative). */
   paid_by?: "user" | "us" | null;
+  vehicle_reg_no?: string | null;
 }
 
 export interface TelemetryIngestPayload {
   device_id: string;
+  vehicle_reg_no?: string | null;
   trips?: TripSummary[];
   points?: TelemetryPoint[];
   tolls?: ExpenseRecord[];
@@ -104,6 +107,9 @@ export interface TelemetryDashboardResponse {
   kpis: DashboardKPIs;
   heartbeat: HeartbeatStatusResponse;
   is_demo: boolean;
+  /** Registration numbers seen in trips or expenses, for the vehicle dropdown. */
+  vehicles: string[];
+  selected_vehicle: string | null;
 }
 
 /** Returned by GET /api/provision. The QR encodes install_url. */

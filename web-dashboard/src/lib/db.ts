@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { createClient, type Client, type InValue } from "@libsql/client";
 import { getDemoData } from "./demo-data";
+import { normalizeRegNo } from "./vehicle";
 import type {
   DashboardKPIs,
   ExpenseCategory,
@@ -115,9 +116,17 @@ async function ensureSchema(): Promise<Client> {
         "write"
       );
       // Migrate databases created before paid_by existed (SQLite has no ADD COLUMN IF NOT EXISTS).
-      const cols = await client.execute("PRAGMA table_info(expenses)");
-      if (!cols.rows.some((r) => String(r.name) === "paid_by")) {
+      const expCols = await client.execute("PRAGMA table_info(expenses)");
+      if (!expCols.rows.some((r) => String(r.name) === "paid_by")) {
         await client.execute("ALTER TABLE expenses ADD COLUMN paid_by TEXT");
+      }
+      // Vehicle registration number, so one dashboard can show several cars.
+      if (!expCols.rows.some((r) => String(r.name) === "vehicle_reg_no")) {
+        await client.execute("ALTER TABLE expenses ADD COLUMN vehicle_reg_no TEXT");
+      }
+      const tripCols = await client.execute("PRAGMA table_info(trips)");
+      if (!tripCols.rows.some((r) => String(r.name) === "vehicle_reg_no")) {
+        await client.execute("ALTER TABLE trips ADD COLUMN vehicle_reg_no TEXT");
       }
     })().catch((err) => {
       schemaReadyPromise = null;
@@ -194,6 +203,7 @@ export async function ingestTelemetry(
 }> {
   const client = await ensureSchema();
   const deviceId = payload.device_id || "unknown-device";
+  const vehicleRegNo = normalizeRegNo(payload.vehicle_reg_no);
   const nowIso = new Date().toISOString();
 
   const trips = Array.isArray(payload.trips) ? payload.trips : [];
@@ -209,10 +219,11 @@ export async function ingestTelemetry(
         trip_id, device_id, date, start_time, end_time,
         start_village, end_village, distance_km, duration_min, idle_min,
         avg_speed_kmph, max_speed_kmph, harsh_events, toll_total_inr,
-        trigger_source, audit_flags, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        trigger_source, audit_flags, created_at, vehicle_reg_no
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(trip_id) DO UPDATE SET
         device_id = excluded.device_id,
+        vehicle_reg_no = COALESCE(excluded.vehicle_reg_no, trips.vehicle_reg_no),
         date = excluded.date,
         start_time = excluded.start_time,
         end_time = excluded.end_time,
@@ -245,6 +256,7 @@ export async function ingestTelemetry(
         t.trigger_source ?? "AUTO_BT",
         t.audit_flags ?? "NONE",
         nowIso,
+        normalizeRegNo(t.vehicle_reg_no) ?? vehicleRegNo,
       ],
     });
   }
@@ -273,6 +285,19 @@ export async function ingestTelemetry(
     pointsInserted++;
   }
 
+  // Backfill: a device that now reports its car number also claims its earlier untagged trips and tolls.
+  if (vehicleRegNo) {
+    statements.push({
+      sql: `UPDATE trips SET vehicle_reg_no = ? WHERE device_id = ? AND vehicle_reg_no IS NULL`,
+      args: [vehicleRegNo, deviceId],
+    });
+    statements.push({
+      sql: `UPDATE expenses SET vehicle_reg_no = ? WHERE vehicle_reg_no IS NULL
+              AND trip_id IN (SELECT trip_id FROM trips WHERE device_id = ? AND vehicle_reg_no = ?)`,
+      args: [vehicleRegNo, deviceId, vehicleRegNo],
+    });
+  }
+
   if (statements.length > 0) {
     await client.batch(statements, "write");
   }
@@ -285,8 +310,9 @@ export async function ingestTelemetry(
     const res = await client.execute({
       sql: `INSERT OR IGNORE INTO expenses (
         event_id, trip_id, plaza_id, timestamp, category,
-        plaza_or_vendor, amount_inr, is_return_discount, odometer_km, paid_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        plaza_or_vendor, amount_inr, is_return_discount, odometer_km, paid_by,
+        vehicle_reg_no
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         toll.event_id,
         resolvedTripId,
@@ -300,6 +326,7 @@ export async function ingestTelemetry(
           ? Number(toll.odometer_km)
           : null,
         null,
+        vehicleRegNo,
       ],
     });
     tollsInserted += res.rowsAffected;
@@ -330,8 +357,9 @@ export async function ingestExpenses(
     const res = await client.execute({
       sql: `INSERT OR IGNORE INTO expenses (
         event_id, trip_id, plaza_id, timestamp, category,
-        plaza_or_vendor, amount_inr, is_return_discount, odometer_km, paid_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        plaza_or_vendor, amount_inr, is_return_discount, odometer_km, paid_by,
+        vehicle_reg_no
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         item.event_id,
         resolvedTripId,
@@ -345,6 +373,7 @@ export async function ingestExpenses(
           ? Number(item.odometer_km)
           : null,
         item.paid_by === "user" ? "user" : "us",
+        normalizeRegNo(item.vehicle_reg_no),
       ],
     });
     inserted += res.rowsAffected;
@@ -578,9 +607,11 @@ export async function getDashboardTelemetry(options?: {
   tripId?: string;
   from?: string;
   to?: string;
+  vehicle?: string | null;
 }): Promise<TelemetryDashboardResponse> {
   const client = await ensureSchema();
   const hasReal = await hasAnyRealData(client);
+  const vehicle = normalizeRegNo(options?.vehicle ?? null);
 
   if (!hasReal) {
     const demo = getDemoData();
@@ -610,11 +641,17 @@ export async function getDashboardTelemetry(options?: {
       kpis,
       heartbeat,
       is_demo: true,
+      vehicles: [],
+      selected_vehicle: null,
     };
   }
 
   const tripFilters: string[] = [];
   const tripArgs: InValue[] = [];
+  if (vehicle) {
+    tripFilters.push("vehicle_reg_no = ?");
+    tripArgs.push(vehicle);
+  }
   if (options?.from) {
     tripFilters.push("date >= ?");
     tripArgs.push(options.from);
@@ -634,6 +671,7 @@ export async function getDashboardTelemetry(options?: {
   const trips: TripSummary[] = tripsRes.rows.map((row) => ({
     trip_id: String(row.trip_id),
     device_id: String(row.device_id),
+    vehicle_reg_no: row.vehicle_reg_no ? String(row.vehicle_reg_no) : null,
     date: String(row.date),
     start_time: String(row.start_time),
     end_time: row.end_time ? String(row.end_time) : null,
@@ -677,6 +715,10 @@ export async function getDashboardTelemetry(options?: {
 
   const expFilters: string[] = [];
   const expArgs: InValue[] = [];
+  if (vehicle) {
+    expFilters.push("vehicle_reg_no = ?");
+    expArgs.push(vehicle);
+  }
   if (options?.from) {
     expFilters.push("substr(timestamp, 1, 10) >= ?");
     expArgs.push(options.from);
@@ -707,7 +749,17 @@ export async function getDashboardTelemetry(options?: {
         ? Number(row.odometer_km)
         : null,
     paid_by: row.paid_by === "user" ? "user" : "us",
+    vehicle_reg_no: row.vehicle_reg_no ? String(row.vehicle_reg_no) : null,
   }));
+
+  const vehiclesRes = await client.execute(
+    `SELECT DISTINCT v AS vehicle FROM (
+       SELECT vehicle_reg_no AS v FROM trips
+       UNION
+       SELECT vehicle_reg_no AS v FROM expenses
+     ) WHERE v IS NOT NULL ORDER BY v`
+  );
+  const vehicles = vehiclesRes.rows.map((row) => String(row.vehicle));
 
   const heartbeat = await getHeartbeatStatus();
   const kpis = computeKPIs(trips, expenses, points);
@@ -720,6 +772,8 @@ export async function getDashboardTelemetry(options?: {
     kpis,
     heartbeat,
     is_demo: false,
+    vehicles,
+    selected_vehicle: vehicle,
   };
 }
 

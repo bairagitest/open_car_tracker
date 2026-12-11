@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { Car, QrCode, RefreshCw } from "lucide-react";
 import type { TelemetryDashboardResponse } from "@/lib/types";
+import { formatRegNo } from "@/lib/vehicle";
 import { KpiCards } from "./KpiCards";
 import { ProfitWidget } from "./ProfitWidget";
 import { RouteReplayMap } from "./RouteReplayMap";
@@ -17,11 +18,13 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const [data, setData] = useState<TelemetryDashboardResponse>(initialData);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  // "" = all vehicles.
+  const [vehicle, setVehicle] = useState(initialData.selected_vehicle ?? "");
   const [loading, setLoading] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
   const fetchTelemetry = useCallback(
-    async (opts?: { tripId?: string | null; from?: string; to?: string }) => {
+    async (opts?: { tripId?: string | null; from?: string; to?: string; vehicle?: string }) => {
       setLoading(true);
       try {
         const params = new URLSearchParams();
@@ -29,10 +32,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           opts?.tripId !== undefined ? opts.tripId : data.selected_trip_id;
         const from = opts?.from !== undefined ? opts.from : fromDate;
         const to = opts?.to !== undefined ? opts.to : toDate;
+        const veh = opts?.vehicle !== undefined ? opts.vehicle : vehicle;
 
         if (tripId) params.set("trip_id", tripId);
         if (from) params.set("from", from);
         if (to) params.set("to", to);
+        if (veh) params.set("vehicle", veh);
 
         const query = params.toString();
         const res = await fetch(`/api/telemetry${query ? `?${query}` : ""}`, {
@@ -47,8 +52,13 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         setLoading(false);
       }
     },
-    [data.selected_trip_id, fromDate, toDate]
+    [data.selected_trip_id, fromDate, toDate, vehicle]
   );
+
+  const handleSelectVehicle = (next: string) => {
+    setVehicle(next);
+    void fetchTelemetry({ vehicle: next, tripId: null });
+  };
 
   const handleSelectTrip = (tripId: string) => {
     void fetchTelemetry({ tripId });
@@ -90,6 +100,25 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Vehicle Selector */}
+            <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
+              <Car className="h-3.5 w-3.5 text-slate-500" />
+              <span className="sr-only">Vehicle</span>
+              <select
+                aria-label="Select vehicle"
+                value={vehicle}
+                onChange={(e) => handleSelectVehicle(e.target.value)}
+                className="bg-transparent font-medium text-slate-800 focus:outline-none"
+              >
+                <option value="">All vehicles</option>
+                {data.vehicles.map((v) => (
+                  <option key={v} value={v}>
+                    {formatRegNo(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             {/* Date Range Filter */}
             <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
               <label htmlFor="from-date" className="text-slate-500">
