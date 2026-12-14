@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,7 @@ import com.opencartrack.telemetry.service.TripTriggersManager
 import com.opencartrack.telemetry.worker.HeartbeatWorker
 import com.opencartrack.telemetry.worker.SyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -211,6 +213,21 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                     )
                 }
             }
+
+            TripCard(
+                car = vehicleRegNo,
+                server = apiUrl,
+                onStart = {
+                    if (fgGranted) {
+                        saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode, vehicleRegNo)
+                        TelemetryService.startTrip(context, TelemetryService.TRIGGER_AUTO_BT)
+                    } else {
+                        Toast.makeText(context, "Grant location permission first (Step 1)", Toast.LENGTH_LONG).show()
+                    }
+                },
+                onStop = { TelemetryService.stopTrip(context) },
+                fgGranted = fgGranted
+            )
 
             // Step 1: Permissions & Battery
             Card(
@@ -373,15 +390,6 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                     Text("Save & Sync Test")
                 }
 
-                OutlinedButton(onClick = {
-                    if (TelemetryService.isRunning) {
-                        TelemetryService.stopTrip(context)
-                    } else {
-                        TelemetryService.startTrip(context, TelemetryService.TRIGGER_AUTO_BT)
-                    }
-                }) {
-                    Text(if (TelemetryService.isRunning) "Stop Test Trip" else "Start Test Trip")
-                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -486,6 +494,54 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
                 TextButton(onClick = { showBondedPicker = false }) { Text("Close") }
             }
         )
+    }
+}
+
+@Composable
+private fun TripCard(
+    car: String,
+    server: String,
+    fgGranted: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    // The service is a static flag, so poll it while this card is on screen.
+    var running by remember { mutableStateOf(TelemetryService.isRunning) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            running = TelemetryService.isRunning
+            delay(2_000)
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                if (running) "TRIP ACTIVE: recording GPS" else "No active trip",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Car: ${car.ifBlank { "not set" }} | Server: ${server.ifBlank { "not set" }}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (!fgGranted) {
+                Text(
+                    "Location permission missing. Trips cannot record until Step 1 is done.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Button(
+                onClick = { if (running) onStop() else onStart() },
+                modifier = Modifier.fillMaxWidth().height(56.dp)
+            ) {
+                Text(if (running) "Stop Trip" else "Start Trip", style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 
