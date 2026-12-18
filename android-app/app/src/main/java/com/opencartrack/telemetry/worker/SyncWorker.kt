@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.opencartrack.telemetry.data.db.AppDatabase
 import com.opencartrack.telemetry.data.prefs.ConfigStore
+import com.opencartrack.telemetry.network.HomeDto
 import com.opencartrack.telemetry.network.TelemetryBatchPayload
 import com.opencartrack.telemetry.network.TelemetryMapper
 import okhttp3.MediaType.Companion.toMediaType
@@ -62,6 +63,7 @@ class SyncWorker(
             val payload = TelemetryBatchPayload(
                 deviceId = deviceId,
                 vehicleRegNo = config.vehicleRegNo.ifBlank { null },
+                home = if (config.hasHome) HomeDto(config.homeLat!!, config.homeLng!!) else null,
                 trips = trips.map(TelemetryMapper::toDto),
                 points = points.map(TelemetryMapper::toDto),
                 tolls = tolls.map(TelemetryMapper::toDto)

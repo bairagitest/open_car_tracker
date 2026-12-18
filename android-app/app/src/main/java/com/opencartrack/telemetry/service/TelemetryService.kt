@@ -3,6 +3,7 @@ package com.opencartrack.telemetry.service
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -30,6 +31,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.opencartrack.telemetry.R
 import com.opencartrack.telemetry.data.db.AppDatabase
+import com.opencartrack.telemetry.data.location.CurrentLocation
 import com.opencartrack.telemetry.data.db.entity.LocationPointEntity
 import com.opencartrack.telemetry.data.db.entity.TripEntity
 import com.opencartrack.telemetry.data.prefs.ConfigStore
@@ -81,6 +83,8 @@ class TelemetryService : LifecycleService(), SensorEventListener {
     private var harshEventsCount: Int = 0
     private var tollTotalInr: Double = 0.0
     private val auditFlagsSet = linkedSetOf<String>()
+    // Why this trip is ending; recorded as an audit flag STOP_* on the trip.
+    private var stopReasonFlag: String? = null
 
     private var lastLocation: Location? = null
     private var lastLocationEpochMs: Long = 0L
@@ -94,6 +98,14 @@ class TelemetryService : LifecycleService(), SensorEventListener {
 
     private var periodicSyncJob: Job? = null
     private var stationaryWatchJob: Job? = null
+
+    // Home-only rule: start/stop need a Yes/No answer; no answer in 60 s means yes.
+    private enum class ConfirmKind { START, STOP }
+    private data class PendingConfirm(val kind: ConfirmKind, val source: String)
+    private var pendingConfirm: PendingConfirm? = null
+    private var confirmJob: Job? = null
+    private var startSuppressedUntilMs: Long = 0L
+    private var stopSuppressedUntilMs: Long = 0L
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -126,11 +138,15 @@ class TelemetryService : LifecycleService(), SensorEventListener {
             ACTION_START_TRIP -> {
                 val source = intent.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: TRIGGER_AUTO_BT
                 if (activeTripId == null && !isFinalizing) {
-                    beginNewTrip(source)
+                    requestStart(source)
                 } else {
                     Log.d(TAG, "Trip $activeTripId already active; ignoring duplicate start ($source)")
                 }
             }
+
+            ACTION_CONFIRM_YES -> resolveConfirm(yes = true, timedOut = false)
+
+            ACTION_CONFIRM_NO -> resolveConfirm(yes = false, timedOut = false)
 
             ACTION_BT_DISCONNECTED -> {
                 handleBtDisconnected()
@@ -141,7 +157,10 @@ class TelemetryService : LifecycleService(), SensorEventListener {
             }
 
             ACTION_STOP_TRIP -> {
+                // Manual Stop is an explicit choice, so it works away from home too.
+                clearPendingConfirm()
                 if (activeTripId != null && !isFinalizing) {
+                    stopReasonFlag = "STOP_MANUAL"
                     finalizeAndStopTrip()
                 } else {
                     stopServiceCleanly()
@@ -231,6 +250,7 @@ class TelemetryService : LifecycleService(), SensorEventListener {
         harshEventsCount = 0
         tollTotalInr = 0.0
         auditFlagsSet.clear()
+        stopReasonFlag = null
         lastLocation = null
         lastLocationEpochMs = 0L
         lastSpeedKmph = 0.0
@@ -307,16 +327,12 @@ class TelemetryService : LifecycleService(), SensorEventListener {
                 val nowMs = System.currentTimeMillis()
                 val stSince = stationarySinceMs
                 if (awaitingStationaryStop && stSince != null && (nowMs - stSince) >= STATIONARY_STOP_MS) {
-                    Log.i(TAG, "Vehicle stationary for >= 120s while awaiting stop; finalizing trip $activeTripId")
-                    finalizeAndStopTrip()
-                    break
+                    requestAutoStop()
                 }
                 if (!awaitingStationaryStop && triggerSource != TRIGGER_AUTO_BT &&
                     stSince != null && (nowMs - stSince) >= FALLBACK_IDLE_STOP_MS
                 ) {
-                    Log.i(TAG, "Fallback trigger idle timeout reached; finalizing trip $activeTripId")
-                    finalizeAndStopTrip()
-                    break
+                    requestAutoStop()
                 }
                 checkPendingCrashTimeout(nowMs)
             }
@@ -526,7 +542,7 @@ class TelemetryService : LifecycleService(), SensorEventListener {
         } else {
             val stSince = stationarySinceMs ?: System.currentTimeMillis()
             if ((System.currentTimeMillis() - stSince) >= STATIONARY_STOP_MS) {
-                finalizeAndStopTrip()
+                requestAutoStop()
             } else {
                 awaitingStationaryStop = true
             }
@@ -541,6 +557,110 @@ class TelemetryService : LifecycleService(), SensorEventListener {
         } else {
             awaitingStationaryStop = true
         }
+    }
+
+    private fun distanceToHomeMeters(lat: Double, lng: Double): Double? {
+        val homeLat = configStore.homeLat ?: return null
+        val homeLng = configStore.homeLng ?: return null
+        return GeoMath.haversineKm(lat, lng, homeLat, homeLng) * 1000.0
+    }
+
+    private fun isAtHome(lat: Double, lng: Double): Boolean =
+        (distanceToHomeMeters(lat, lng) ?: Double.MAX_VALUE) <= HOME_RADIUS_M
+
+    /** A trip may only start from home. Checks a fresh fix, then asks Yes/No. */
+    private fun requestStart(source: String) {
+        if (pendingConfirm != null) return
+        if (!configStore.hasHome) {
+            Log.w(TAG, "Start ignored ($source): home is not set")
+            postConfirmNotification("Set your home location in the app first.", null)
+            return
+        }
+        if (System.currentTimeMillis() < startSuppressedUntilMs) return
+        CurrentLocation.get(this) { loc ->
+            if (loc == null) {
+                Log.w(TAG, "Start ignored ($source): no GPS fix")
+                return@get
+            }
+            if (!isAtHome(loc.latitude, loc.longitude)) {
+                Log.i(TAG, "Start ignored ($source): not at home")
+                return@get
+            }
+            askConfirm(ConfirmKind.START, source, "Start trip from Home?")
+        }
+    }
+
+    /** Automatic stops only happen at home. Away from home the trip keeps recording. */
+    private fun requestAutoStop() {
+        if (activeTripId == null || isFinalizing || pendingConfirm != null) return
+        if (System.currentTimeMillis() < stopSuppressedUntilMs) return
+        val loc = lastLocation
+        if (loc != null && isAtHome(loc.latitude, loc.longitude)) {
+            askConfirm(ConfirmKind.STOP, triggerSource, "End trip at Home?")
+        } else {
+            Log.i(TAG, "Auto-stop skipped: not at home; trip $activeTripId continues")
+        }
+    }
+
+    private fun askConfirm(kind: ConfirmKind, source: String, question: String) {
+        pendingConfirm = PendingConfirm(kind, source)
+        postConfirmNotification(question, kind)
+        confirmJob?.cancel()
+        confirmJob = lifecycleScope.launch(Dispatchers.Main) {
+            delay(CONFIRM_TIMEOUT_MS)
+            Log.i(TAG, "No answer for $kind in 60 s; proceeding")
+            resolveConfirm(yes = true, timedOut = true)
+        }
+    }
+
+    private fun resolveConfirm(yes: Boolean, timedOut: Boolean) {
+        val pending = pendingConfirm ?: return
+        clearPendingConfirm()
+        if (!yes) {
+            // Respect "No": don't ask again for a while.
+            if (pending.kind == ConfirmKind.START) startSuppressedUntilMs = System.currentTimeMillis() + SUPPRESS_MS
+            else stopSuppressedUntilMs = System.currentTimeMillis() + SUPPRESS_MS
+            Log.i(TAG, "${pending.kind} declined; not asking again for 5 min")
+            return
+        }
+        when (pending.kind) {
+            ConfirmKind.START -> if (activeTripId == null && !isFinalizing) beginNewTrip(pending.source)
+            ConfirmKind.STOP -> if (activeTripId != null && !isFinalizing) {
+                stopReasonFlag = if (timedOut) "STOP_AT_HOME_TIMEOUT" else "STOP_AT_HOME_CONFIRMED"
+                finalizeAndStopTrip()
+            }
+        }
+    }
+
+    private fun clearPendingConfirm() {
+        pendingConfirm = null
+        confirmJob?.cancel()
+        confirmJob = null
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(CONFIRM_NOTIFICATION_ID)
+    }
+
+    private fun postConfirmNotification(text: String, kind: ConfirmKind?) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(CONFIRM_CHANNEL_ID, "Trip confirmation", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val builder = NotificationCompat.Builder(this, CONFIRM_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_car_link)
+            .setContentTitle("OpenCarTrack")
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+        if (kind != null) {
+            fun actionIntent(action: String, code: Int) = PendingIntent.getService(
+                this,
+                code,
+                Intent(this, TelemetryService::class.java).setAction(action),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(0, "Yes", actionIntent(ACTION_CONFIRM_YES, 1))
+            builder.addAction(0, "No", actionIntent(ACTION_CONFIRM_NO, 2))
+        }
+        manager.notify(CONFIRM_NOTIFICATION_ID, builder.build())
     }
 
     private fun finalizeAndStopTrip() {
@@ -585,7 +705,9 @@ class TelemetryService : LifecycleService(), SensorEventListener {
         val hours = durationMs / 3_600_000.0
         val avgSpeed = if (hours > 0.001) (distanceKm / hours).coerceIn(0.0, 200.0) else 0.0
 
-        val flags = if (auditFlagsSet.isEmpty()) "NONE" else auditFlagsSet.joinToString(",")
+        val allFlags = auditFlagsSet.toMutableList()
+        stopReasonFlag?.let { allFlags.add(it) }
+        val flags = if (allFlags.isEmpty()) "NONE" else allFlags.joinToString(",")
 
         return TripEntity(
             tripId = activeTripId ?: "unknown",
@@ -645,6 +767,15 @@ class TelemetryService : LifecycleService(), SensorEventListener {
         const val TRIGGER_AUTO_BT = "AUTO_BT"
         const val TRIGGER_AUTO_IN_VEHICLE_NO_BT = "AUTO_IN_VEHICLE_NO_BT"
         const val TRIGGER_GEOFENCE_WAKE = "GEOFENCE_WAKE"
+        const val TRIGGER_MANUAL = "MANUAL"
+
+        const val ACTION_CONFIRM_YES = "com.opencartrack.telemetry.ACTION_CONFIRM_YES"
+        const val ACTION_CONFIRM_NO = "com.opencartrack.telemetry.ACTION_CONFIRM_NO"
+        const val HOME_RADIUS_M = 150.0
+        const val CONFIRM_TIMEOUT_MS = 60_000L
+        const val SUPPRESS_MS = 5 * 60_000L
+        private const val CONFIRM_CHANNEL_ID = "trip_confirm_channel"
+        private const val CONFIRM_NOTIFICATION_ID = 4202
 
         const val ACTION_START_TRIP = "com.opencartrack.telemetry.ACTION_START_TRIP"
         const val ACTION_STOP_TRIP = "com.opencartrack.telemetry.ACTION_STOP_TRIP"

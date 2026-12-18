@@ -19,6 +19,14 @@ import type {
 } from "./types";
 
 const REFERENCE_PETROL_INR_PER_LITER = 102;
+
+/** Demo seed data is for local development only. Production shows real data or an empty state. */
+const DEMO_ENABLED = !process.env.VERCEL && process.env.DASHBOARD_DEMO !== "0";
+
+/** Rows created by scripts/seed_month_trips.ts or the phone's debug simulator. */
+const TRIP_TEST_FILTER = "trip_id NOT LIKE 'seed-%' AND trip_id NOT LIKE 'debug-sim-%'";
+const EXPENSE_TEST_FILTER =
+  "event_id NOT LIKE 'seed-%' AND (trip_id IS NULL OR trip_id NOT LIKE 'debug-sim-%')";
 const STALE_THRESHOLD_HOURS = 24;
 
 let clientInstance: Client | null = null;
@@ -130,6 +138,17 @@ async function ensureSchema(): Promise<Client> {
       // Vehicle registration number, so one dashboard can show several cars.
       if (!expCols.rows.some((r) => String(r.name) === "vehicle_reg_no")) {
         await client.execute("ALTER TABLE expenses ADD COLUMN vehicle_reg_no TEXT");
+      }
+      const vehCols = await client.execute("PRAGMA table_info(vehicles)");
+      for (const [col, type] of [
+        ["rate_per_km", "REAL"],
+        ["mileage_kmpl", "REAL"],
+        ["home_lat", "REAL"],
+        ["home_lng", "REAL"],
+      ] as const) {
+        if (!vehCols.rows.some((r) => String(r.name) === col)) {
+          await client.execute(`ALTER TABLE vehicles ADD COLUMN ${col} ${type}`);
+        }
       }
       const tripCols = await client.execute("PRAGMA table_info(trips)");
       if (!tripCols.rows.some((r) => String(r.name) === "vehicle_reg_no")) {
@@ -304,6 +323,14 @@ export async function ingestTelemetry(
     });
   }
 
+  const home = payload.home;
+  if (vehicleRegNo && home && Number.isFinite(home.lat) && Number.isFinite(home.lng)) {
+    statements.push({
+      sql: `UPDATE vehicles SET home_lat = ?, home_lng = ? WHERE reg_no = ?`,
+      args: [Number(home.lat), Number(home.lng), vehicleRegNo],
+    });
+  }
+
   // Backfill: a device that now reports its car number also claims its earlier untagged trips and tolls.
   if (vehicleRegNo) {
     statements.push({
@@ -405,12 +432,17 @@ export async function ingestExpenses(
  * Marks a car as set up from the dashboard (QR generated with its registration number).
  * Keeps the original setup time on repeat calls.
  */
-export async function registerVehicle(regNo: string): Promise<void> {
+export async function registerVehicle(
+  regNo: string,
+  opts: { rate?: number | null; mileage?: number | null } = {}
+): Promise<void> {
   const client = await ensureSchema();
   await client.execute({
-    sql: `INSERT INTO vehicles (reg_no, setup_at) VALUES (?, ?)
-          ON CONFLICT(reg_no) DO NOTHING`,
-    args: [regNo, new Date().toISOString()],
+    sql: `INSERT INTO vehicles (reg_no, setup_at, rate_per_km, mileage_kmpl) VALUES (?, ?, ?, ?)
+          ON CONFLICT(reg_no) DO UPDATE SET
+            rate_per_km = COALESCE(excluded.rate_per_km, vehicles.rate_per_km),
+            mileage_kmpl = COALESCE(excluded.mileage_kmpl, vehicles.mileage_kmpl)`,
+    args: [regNo, new Date().toISOString(), opts.rate ?? null, opts.mileage ?? null],
   });
 }
 
@@ -474,7 +506,7 @@ function buildHeartbeatStatus(
 export async function getHeartbeatStatus(): Promise<HeartbeatStatusResponse> {
   const client = await ensureSchema();
   const hasReal = await hasAnyRealData(client);
-  if (!hasReal) {
+  if (!hasReal && DEMO_ENABLED) {
     const demo = getDemoData();
     return buildHeartbeatStatus(demo.heartbeat, true);
   }
@@ -507,7 +539,8 @@ export async function getHeartbeatStatus(): Promise<HeartbeatStatusResponse> {
 function computeKPIs(
   trips: TripSummary[],
   expenses: ExpenseRecord[],
-  points: TelemetryPoint[]
+  points: TelemetryPoint[],
+  mileageOverride: number | null = null
 ): DashboardKPIs {
   const totalDistanceKm = trips.reduce(
     (sum, t) => sum + Number(t.distance_km || 0),
@@ -569,6 +602,11 @@ function computeKPIs(
     const estLiters = fuelSpendInr / REFERENCE_PETROL_INR_PER_LITER;
     fuelEfficiencyKmpl = Math.round((totalDistanceKm / estLiters) * 10) / 10;
     fuelEfficiencyNote = `Est. @ ₹${REFERENCE_PETROL_INR_PER_LITER}/L`;
+  }
+
+  if (mileageOverride && mileageOverride > 0) {
+    fuelEfficiencyKmpl = mileageOverride;
+    fuelEfficiencyNote = "From vehicle setup";
   }
 
   // Our fuel cost (confirmed model):
@@ -640,12 +678,13 @@ export async function getDashboardTelemetry(options?: {
   from?: string;
   to?: string;
   vehicle?: string | null;
+  includeTest?: boolean;
 }): Promise<TelemetryDashboardResponse> {
   const client = await ensureSchema();
   const hasReal = await hasAnyRealData(client);
   const vehicle = normalizeRegNo(options?.vehicle ?? null);
 
-  if (!hasReal) {
+  if (!hasReal && DEMO_ENABLED) {
     const demo = getDemoData();
     const filteredTrips = demo.trips.filter((t) =>
       inDateRange(t.date, options?.from, options?.to)
@@ -685,6 +724,9 @@ export async function getDashboardTelemetry(options?: {
     tripFilters.push("vehicle_reg_no = ?");
     tripArgs.push(vehicle);
   }
+  if (!options?.includeTest) {
+    tripFilters.push(TRIP_TEST_FILTER);
+  }
   if (options?.from) {
     tripFilters.push("date >= ?");
     tripArgs.push(options.from);
@@ -697,7 +739,10 @@ export async function getDashboardTelemetry(options?: {
     tripFilters.length > 0 ? `WHERE ${tripFilters.join(" AND ")}` : "";
 
   const tripsRes = await client.execute({
-    sql: `SELECT * FROM trips ${tripWhere} ORDER BY start_time DESC LIMIT 100`,
+    sql: `SELECT trips.*,
+            (SELECT printf('%.5f,%.5f', lat, lng) FROM points WHERE points.trip_id = trips.trip_id ORDER BY timestamp ASC LIMIT 1) AS start_coords,
+            (SELECT printf('%.5f,%.5f', lat, lng) FROM points WHERE points.trip_id = trips.trip_id ORDER BY timestamp DESC LIMIT 1) AS end_coords
+          FROM trips ${tripWhere} ORDER BY start_time DESC LIMIT 100`,
     args: tripArgs,
   });
 
@@ -705,6 +750,8 @@ export async function getDashboardTelemetry(options?: {
     trip_id: String(row.trip_id),
     device_id: String(row.device_id),
     vehicle_reg_no: row.vehicle_reg_no ? String(row.vehicle_reg_no) : null,
+    start_coords: row.start_coords ? String(row.start_coords) : null,
+    end_coords: row.end_coords ? String(row.end_coords) : null,
     date: String(row.date),
     start_time: String(row.start_time),
     end_time: row.end_time ? String(row.end_time) : null,
@@ -752,6 +799,9 @@ export async function getDashboardTelemetry(options?: {
     expFilters.push("vehicle_reg_no = ?");
     expArgs.push(vehicle);
   }
+  if (!options?.includeTest) {
+    expFilters.push(EXPENSE_TEST_FILTER);
+  }
   if (options?.from) {
     expFilters.push("substr(timestamp, 1, 10) >= ?");
     expArgs.push(options.from);
@@ -798,7 +848,8 @@ export async function getDashboardTelemetry(options?: {
   let vehicleStatus: VehicleStatus | null = null;
   if (vehicle) {
     const setupRes = await client.execute({
-      sql: `SELECT setup_at, device_id, last_sync_at FROM vehicles WHERE reg_no = ?`,
+      sql: `SELECT setup_at, device_id, last_sync_at, rate_per_km, mileage_kmpl, home_lat, home_lng
+            FROM vehicles WHERE reg_no = ?`,
       args: [vehicle],
     });
     const countRes = await client.execute({
@@ -812,12 +863,18 @@ export async function getDashboardTelemetry(options?: {
       device_id: setup?.device_id ? String(setup.device_id) : null,
       last_sync_at: setup?.last_sync_at ? String(setup.last_sync_at) : null,
       trip_count: Number(countRes.rows[0]?.n ?? 0),
+      rate_per_km: setup?.rate_per_km != null ? Number(setup.rate_per_km) : null,
+      mileage_kmpl: setup?.mileage_kmpl != null ? Number(setup.mileage_kmpl) : null,
+      home:
+        setup?.home_lat != null && setup?.home_lng != null
+          ? { lat: Number(setup.home_lat), lng: Number(setup.home_lng) }
+          : null,
     };
   }
   const vehicles = vehiclesRes.rows.map((row) => String(row.vehicle));
 
   const heartbeat = await getHeartbeatStatus();
-  const kpis = computeKPIs(trips, expenses, points);
+  const kpis = computeKPIs(trips, expenses, points, vehicleStatus?.mileage_kmpl ?? null);
 
   return {
     trips,
@@ -849,7 +906,7 @@ export async function getExpenses(options?: {
   let expenses: ExpenseRecord[] = [];
   let isDemo = false;
 
-  if (!hasReal) {
+  if (!hasReal && DEMO_ENABLED) {
     isDemo = true;
     expenses = getDemoData().expenses.filter((e) => {
       if (options?.category && e.category !== options.category) return false;

@@ -103,6 +103,27 @@ class ConfigStore(context: Context) {
             .putString(KEY_VEHICLE_REG_NO, value.trim().uppercase().replace(Regex("[\\s-]+"), ""))
             .apply()
 
+    /** Home location: trips start and end only here. Null until set in the app. */
+    var homeLat: Double?
+        get() = if (prefs.contains(KEY_HOME_LAT)) {
+            java.lang.Double.longBitsToDouble(prefs.getLong(KEY_HOME_LAT, 0L))
+        } else null
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_HOME_LAT).apply()
+            else prefs.edit().putLong(KEY_HOME_LAT, java.lang.Double.doubleToRawLongBits(value)).apply()
+        }
+
+    var homeLng: Double?
+        get() = if (prefs.contains(KEY_HOME_LNG)) {
+            java.lang.Double.longBitsToDouble(prefs.getLong(KEY_HOME_LNG, 0L))
+        } else null
+        set(value) {
+            if (value == null) prefs.edit().remove(KEY_HOME_LNG).apply()
+            else prefs.edit().putLong(KEY_HOME_LNG, java.lang.Double.doubleToRawLongBits(value)).apply()
+        }
+
+    val hasHome: Boolean get() = homeLat != null && homeLng != null
+
     var autoConfigured: Boolean
         get() = prefs.getBoolean(KEY_AUTO_CONFIGURED, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CONFIGURED, value).apply()
@@ -160,6 +181,8 @@ class ConfigStore(context: Context) {
         private const val KEY_MILEAGE_KMPL = "mileage_kmpl"
         private const val KEY_RATE_PER_KM = "rate_per_km"
         private const val KEY_VEHICLE_REG_NO = "vehicle_reg_no"
+        private const val KEY_HOME_LAT = "home_lat"
+        private const val KEY_HOME_LNG = "home_lng"
         const val DEFAULT_DIALER_CODE = "*#*#39473#*#*"
     }
 }

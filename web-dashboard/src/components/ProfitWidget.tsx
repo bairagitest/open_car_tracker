@@ -9,6 +9,8 @@ export const BATA_THRESHOLD_KM = 200;
 interface ProfitWidgetProps {
   trips: TripSummary[];
   kpis: DashboardKPIs;
+  /** Rate per km from the car's setup QR. Pre-fills the field. */
+  setupRatePerKm?: number | null;
 }
 
 function parseAmount(value: string): number {
@@ -16,8 +18,8 @@ function parseAmount(value: string): number {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-export function ProfitWidget({ trips, kpis }: ProfitWidgetProps) {
-  const [ratePerKm, setRatePerKm] = useState("");
+export function ProfitWidget({ trips, kpis, setupRatePerKm }: ProfitWidgetProps) {
+  const [ratePerKm, setRatePerKm] = useState(setupRatePerKm ? String(setupRatePerKm) : "");
   const [bataAmount, setBataAmount] = useState("");
 
   const summary = useMemo(() => {
@@ -60,7 +62,7 @@ export function ProfitWidget({ trips, kpis }: ProfitWidgetProps) {
             inputMode="decimal"
             value={ratePerKm}
             onChange={(e) => setRatePerKm(e.target.value)}
-            placeholder="e.g. 12"
+            placeholder={setupRatePerKm ? "" : "Set rate"}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
           />
         </label>

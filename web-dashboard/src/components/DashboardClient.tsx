@@ -23,9 +23,12 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
   const [vehicle, setVehicle] = useState(initialData.selected_vehicle ?? "");
   const [loading, setLoading] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  // Seeded and debug-simulated trips are hidden unless this is on.
+  const [includeTest, setIncludeTest] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const fetchTelemetry = useCallback(
-    async (opts?: { tripId?: string | null; from?: string; to?: string; vehicle?: string }) => {
+    async (opts?: { tripId?: string | null; from?: string; to?: string; vehicle?: string; includeTest?: boolean }) => {
       setLoading(true);
       try {
         const params = new URLSearchParams();
@@ -34,6 +37,8 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         const from = opts?.from !== undefined ? opts.from : fromDate;
         const to = opts?.to !== undefined ? opts.to : toDate;
         const veh = opts?.vehicle !== undefined ? opts.vehicle : vehicle;
+        const withTest = opts?.includeTest !== undefined ? opts.includeTest : includeTest;
+        if (withTest) params.set("include_test", "1");
 
         if (tripId) params.set("trip_id", tripId);
         if (from) params.set("from", from);
@@ -47,13 +52,14 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next: TelemetryDashboardResponse = await res.json();
         setData(next);
+        setUpdatedAt(new Date());
       } catch (err) {
         console.error("Failed to refresh telemetry:", err);
       } finally {
         setLoading(false);
       }
     },
-    [data.selected_trip_id, fromDate, toDate, vehicle]
+    [data.selected_trip_id, fromDate, toDate, vehicle, includeTest]
   );
 
   const handleSelectVehicle = (next: string) => {
@@ -154,6 +160,24 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
               )}
             </div>
 
+            <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={includeTest}
+                onChange={(e) => {
+                  setIncludeTest(e.target.checked);
+                  void fetchTelemetry({ includeTest: e.target.checked, tripId: null });
+                }}
+              />
+              Show test data
+            </label>
+
+            {updatedAt && (
+              <span className="text-[11px] text-slate-500">
+                Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() => void fetchTelemetry()}
@@ -181,9 +205,23 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
       {/* Main Content */}
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {data.vehicle_status && <VehicleStatusCard status={data.vehicle_status} />}
+        {!data.is_demo && data.trips.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
+            <p className="text-sm font-semibold text-slate-800">No trips yet</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {vehicle
+                ? `No trips synced for ${formatRegNo(vehicle)}. Set home and start a trip on the phone.`
+                : "No trips synced yet. Set up a car, then start a trip on the phone."}
+            </p>
+          </div>
+        )}
         <KpiCards kpis={data.kpis} heartbeat={data.heartbeat} />
 
-        <ProfitWidget trips={data.trips} kpis={data.kpis} />
+        <ProfitWidget
+          trips={data.trips}
+          kpis={data.kpis}
+          setupRatePerKm={data.vehicle_status?.rate_per_km ?? null}
+        />
 
         <RouteReplayMap
           trips={data.trips}
@@ -192,6 +230,7 @@ export function DashboardClient({ initialData }: DashboardClientProps) {
           expenses={data.expenses}
           onSelectTrip={handleSelectTrip}
           loadingPoints={loading}
+          home={data.vehicle_status?.home ?? null}
         />
 
         <TripsAndLedger

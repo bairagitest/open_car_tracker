@@ -1,5 +1,6 @@
 "use client";
 
+import { placeLabel } from "@/lib/place";
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import {
@@ -19,6 +20,24 @@ interface RouteReplayMapProps {
   expenses: ExpenseRecord[];
   onSelectTrip: (tripId: string) => void;
   loadingPoints?: boolean;
+  /** Home point from the phone. Drawn as a 150 m circle so the home-only rule is visible. */
+  home?: { lat: number; lng: number } | null;
+}
+
+const HOME_RADIUS_M = 150;
+
+function homeCircleGeoJson(lat: number, lng: number) {
+  const coords: [number, number][] = [];
+  const dLat = HOME_RADIUS_M / 111320;
+  const dLng = HOME_RADIUS_M / (111320 * Math.cos((lat * Math.PI) / 180));
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * 2 * Math.PI;
+    coords.push([lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return {
+    type: "FeatureCollection" as const,
+    features: [{ type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [coords] } }],
+  };
 }
 
 const OSM_STYLE: maplibregl.StyleSpecification = {
@@ -104,7 +123,10 @@ export function RouteReplayMap({
   expenses,
   onSelectTrip,
   loadingPoints = false,
+  home = null,
 }: RouteReplayMapProps) {
+  const homeRef = useRef(home);
+  homeRef.current = home;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapLoadedRef = useRef(false);
@@ -171,6 +193,22 @@ export function RouteReplayMap({
 
     map.on("load", () => {
       mapLoadedRef.current = true;
+      const h = homeRef.current;
+      if (h) {
+        map.addSource("home-radius", { type: "geojson", data: homeCircleGeoJson(h.lat, h.lng) });
+        map.addLayer({
+          id: "home-radius-fill",
+          type: "fill",
+          source: "home-radius",
+          paint: { "fill-color": "#0ea5e9", "fill-opacity": 0.12 },
+        });
+        map.addLayer({
+          id: "home-radius-line",
+          type: "line",
+          source: "home-radius",
+          paint: { "line-color": "#0284c7", "line-width": 1.5, "line-dasharray": [2, 2] },
+        });
+      }
       map.addSource("route-segments", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -266,7 +304,7 @@ export function RouteReplayMap({
         .setPopup(
           new maplibregl.Popup({ offset: 14 }).setHTML(
             `<div><strong>Start:</strong> ${
-              selectedTrip?.start_village || startPt.village_name || "Origin"
+              placeLabel(selectedTrip?.start_village || startPt.village_name, selectedTrip?.start_coords) || "Origin"
             }<br/><span style="color:#64748b">${formatTime(
               startPt.timestamp
             )}</span></div>`
@@ -286,7 +324,7 @@ export function RouteReplayMap({
         .setPopup(
           new maplibregl.Popup({ offset: 14 }).setHTML(
             `<div><strong>End:</strong> ${
-              selectedTrip?.end_village || endPt.village_name || "Destination"
+              placeLabel(selectedTrip?.end_village || endPt.village_name, selectedTrip?.end_coords) || "Destination"
             }<br/><span style="color:#64748b">${formatTime(
               endPt.timestamp
             )}</span></div>`
@@ -407,7 +445,7 @@ export function RouteReplayMap({
             ) : (
               trips.map((trip) => (
                 <option key={trip.trip_id} value={trip.trip_id}>
-                  {trip.date} • {trip.start_village} → {trip.end_village} (
+                  {trip.date} • {placeLabel(trip.start_village, trip.start_coords)} → {placeLabel(trip.end_village, trip.end_coords)} (
                   {trip.distance_km.toFixed(1)} km)
                 </option>
               ))

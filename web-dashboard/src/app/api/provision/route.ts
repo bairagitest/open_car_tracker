@@ -78,7 +78,7 @@ export async function GET(request: Request) {
 
   if (regNo) {
     // Generating the setup QR for a car marks it as set up in the dashboard.
-    await registerVehicle(regNo).catch((err) => console.error("registerVehicle failed:", err));
+    await registerVehicle(regNo, { rate, mileage }).catch((err) => console.error("registerVehicle failed:", err));
   }
 
   const config = {

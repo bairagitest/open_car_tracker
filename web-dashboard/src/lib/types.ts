@@ -6,6 +6,8 @@ export interface TripSummary {
   trip_id: string;
   device_id?: string;
   vehicle_reg_no?: string | null;
+  start_coords?: string | null;
+  end_coords?: string | null;
   date: string;
   start_time: string;
   end_time: string | null;
@@ -53,6 +55,7 @@ export interface ExpenseRecord {
 export interface TelemetryIngestPayload {
   device_id: string;
   vehicle_reg_no?: string | null;
+  home?: { lat: number; lng: number } | null;
   trips?: TripSummary[];
   points?: TelemetryPoint[];
   tolls?: ExpenseRecord[];
@@ -120,6 +123,9 @@ export interface VehicleStatus {
   device_id: string | null;
   last_sync_at: string | null;
   trip_count: number;
+  rate_per_km: number | null;
+  mileage_kmpl: number | null;
+  home: { lat: number; lng: number } | null;
 }
 
 /** Returned by GET /api/provision. The QR encodes install_url. */

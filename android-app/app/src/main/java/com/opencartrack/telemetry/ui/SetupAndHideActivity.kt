@@ -65,6 +65,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.opencartrack.telemetry.BuildConfig
 import com.opencartrack.telemetry.data.db.AppDatabase
+import com.opencartrack.telemetry.data.location.CurrentLocation
 import com.opencartrack.telemetry.data.prefs.ConfigStore
 import com.opencartrack.telemetry.service.TelemetryService
 import com.opencartrack.telemetry.service.TripTriggersManager
@@ -217,10 +218,27 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
             TripCard(
                 car = vehicleRegNo,
                 server = apiUrl,
+                homeSet = config.hasHome,
+                onSetHome = {
+                    if (!fgGranted) {
+                        Toast.makeText(context, "Grant location permission first (Step 1)", Toast.LENGTH_LONG).show()
+                        return@TripCard
+                    }
+                    CurrentLocation.get(context) { loc ->
+                        if (loc == null) {
+                            Toast.makeText(context, "No GPS fix. Stand outside and try again.", Toast.LENGTH_LONG).show()
+                        } else {
+                            config.homeLat = loc.latitude
+                            config.homeLng = loc.longitude
+                            Toast.makeText(context, "Home saved (150 m radius)", Toast.LENGTH_SHORT).show()
+                            statusRefreshTick++
+                        }
+                    }
+                },
                 onStart = {
                     if (fgGranted) {
                         saveConfig(config, apiUrl, apiSecret, carBtMac, carBtName, dialerCode, vehicleRegNo)
-                        TelemetryService.startTrip(context, TelemetryService.TRIGGER_AUTO_BT)
+                        TelemetryService.startTrip(context, TelemetryService.TRIGGER_MANUAL)
                     } else {
                         Toast.makeText(context, "Grant location permission first (Step 1)", Toast.LENGTH_LONG).show()
                     }
@@ -501,7 +519,9 @@ private fun SetupScreen(onArmedAndHidden: () -> Unit) {
 private fun TripCard(
     car: String,
     server: String,
+    homeSet: Boolean,
     fgGranted: Boolean,
+    onSetHome: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -528,6 +548,15 @@ private fun TripCard(
                 "Car: ${car.ifBlank { "not set" }} | Server: ${server.ifBlank { "not set" }}",
                 style = MaterialTheme.typography.bodySmall
             )
+            Text(
+                if (homeSet) "Home set: trips start and end here (150 m)"
+                else "Home not set: trips cannot start until you set it here",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (homeSet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            )
+            OutlinedButton(onClick = onSetHome, modifier = Modifier.fillMaxWidth()) {
+                Text(if (homeSet) "Update Home (use current GPS)" else "Set Home Here (use current GPS)")
+            }
             if (!fgGranted) {
                 Text(
                     "Location permission missing. Trips cannot record until Step 1 is done.",

@@ -1,5 +1,6 @@
 "use client";
 
+import { placeLabel } from "@/lib/place";
 import { useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -39,6 +40,15 @@ function triggerBadge(source: TripSummary["trigger_source"]) {
     default:
       return "bg-slate-100 text-slate-700 border-slate-200";
   }
+}
+
+/** Readable trip stop reason from the STOP_* audit flag the phone adds. */
+function stopReasonLabel(flags: string | null | undefined): string | null {
+  if (!flags) return null;
+  if (flags.includes("STOP_MANUAL")) return "Stopped manually";
+  if (flags.includes("STOP_AT_HOME_CONFIRMED")) return "Ended at home (confirmed)";
+  if (flags.includes("STOP_AT_HOME_TIMEOUT")) return "Ended at home (no answer, auto-yes)";
+  return null;
 }
 
 export function TripsAndLedger({
@@ -117,7 +127,7 @@ export function TripsAndLedger({
                     >
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">
-                          {trip.start_village} → {trip.end_village}
+                          {placeLabel(trip.start_village, trip.start_coords)} → {placeLabel(trip.end_village, trip.end_coords)}
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-500">
                           {formatDateTime(trip.start_time)}
@@ -157,6 +167,11 @@ export function TripsAndLedger({
                           >
                             {trip.trigger_source}
                           </span>
+                          {stopReasonLabel(trip.audit_flags) && (
+                            <span className="text-[10px] text-slate-500">
+                              {stopReasonLabel(trip.audit_flags)}
+                            </span>
+                          )}
                           {hasAuditWarning ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700">
                               <AlertCircle className="h-3 w-3" />
